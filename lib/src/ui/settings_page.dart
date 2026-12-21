@@ -161,31 +161,40 @@ class SwitchRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: TextStyle(fontWeight: FontWeight.w600, color: c.text)),
-              const SizedBox(height: 2),
-              Text(subtitle, style: TextStyle(fontSize: 12.5, color: c.textMuted, height: 1.35)),
-            ],
-          ),
+    final toggle = onChanged;
+    // Prepína sa ťuknutím kamkoľvek na riadok, nielen na samotný prepínač.
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: toggle == null ? null : () => toggle(!value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: TextStyle(fontWeight: FontWeight.w600, color: c.text)),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: TextStyle(fontSize: 12.5, color: c.textMuted, height: 1.35)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Switch(
+              value: value,
+              onChanged: onChanged,
+              thumbColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.selected) ? Colors.white : c.textMuted,
+              ),
+              trackColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.selected) ? c.primary : c.input,
+              ),
+              trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+            ),
+          ],
         ),
-        const SizedBox(width: 8),
-        Switch(
-          value: value,
-          onChanged: onChanged,
-          thumbColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.selected) ? Colors.white : c.textMuted,
-          ),
-          trackColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.selected) ? c.primary : c.input,
-          ),
-          trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
-        ),
-      ],
+      ),
     );
   }
 }

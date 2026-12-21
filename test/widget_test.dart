@@ -111,14 +111,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.value.clipboardSeconds, 60);
 
-    final clipboardSwitch = find.byKey(const Key('clipboard-switch'));
+    final clipboardSwitch = find.descendant(
+      of: find.byKey(const Key('clipboard-switch')),
+      matching: find.byType(Switch),
+    );
     await tapVisible(tester, clipboardSwitch);
     expect(settings.value.clipboardAutoClear, isFalse);
 
-    final rememberSwitch = find.byKey(const Key('remember-switch'));
-    await tester.scrollUntilVisible(rememberSwitch, 200, scrollable: settingsScroll());
-    await tester.tap(rememberSwitch);
-    await tester.pumpAndSettle();
+    final rememberRow = find.byKey(const Key('remember-switch'));
+    await tester.scrollUntilVisible(rememberRow, 200, scrollable: settingsScroll());
+    // Celý riadok funguje ako prepínač.
+    await tapVisible(tester, find.text('Pamätať, kým je Chameo otvorené'));
     expect(settings.value.rememberMaster, isFalse);
   });
 }
