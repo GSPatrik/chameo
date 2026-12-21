@@ -108,7 +108,14 @@ jobs:
             exit 1
           fi
       - name: APK
-        run: flutter build apk --release --dart-define=CHAMEO_REPO=${{ github.repository }}
+        # Sťahovanie NDK/SDK na GitHube občas zlyhá (poškodený zip) – skús znova.
+        run: |
+          for attempt in 1 2 3; do
+            flutter build apk --release --dart-define=CHAMEO_REPO=${{ github.repository }} && exit 0
+            echo "::warning::Zostavenie APK zlyhalo (pokus $attempt), skúšam znova…"
+            sleep 20
+          done
+          exit 1
       - run: cp build/app/outputs/flutter-apk/app-release.apk Chameo.apk
       - name: Text vydania zo zoznamu zmien
         run: dart run tools/release_notes.dart ${{ needs.version.outputs.value }} > release-notes.md
