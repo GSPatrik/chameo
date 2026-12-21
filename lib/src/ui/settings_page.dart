@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 
 import '../clipboard_guard.dart';
 import '../crypto_runner.dart';
+import '../l10n.dart';
 import '../master_vault.dart';
+import '../platform_bridge.dart';
 import '../settings.dart';
 import '../updater.dart';
 import '../vault_crypto.dart';
@@ -20,42 +22,69 @@ class SettingsPage extends StatelessWidget {
   final MasterPasswordVault vault;
   final ClipboardGuard clipboard;
 
+  bool get _isWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  bool get _isDesktop =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux);
+
   @override
   Widget build(BuildContext context) {
     final controller = SettingsScope.of(context);
     final s = controller.value;
     final c = context.colors;
+    final t = S.of(context);
 
     void apply(AppSettings next) => controller.update(next);
 
     return PageScroll(
       children: [
-        const PageHeader(
-          title: 'Nastavenia',
-          subtitle: 'Na disk sa ukladajú len tieto nastavenia – nikdy heslá.',
-        ),
+        PageHeader(title: t.navSettings, subtitle: t.settingsSubtitle),
         SectionCard(
-          title: 'Vzhľad',
+          title: t.appearance,
           icon: Icons.palette_rounded,
           accent: c.pink,
           children: const [AppearanceSection()],
         ),
         SectionCard(
-          title: 'Schránka',
+          title: t.language,
+          icon: Icons.translate_rounded,
+          accent: c.teal,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final language in AppLanguage.values)
+                  ChoiceChipButton(
+                    key: Key('language-${language.name}'),
+                    label: switch (language) {
+                      AppLanguage.system => t.languageSystem,
+                      AppLanguage.sk => 'Slovenčina',
+                      AppLanguage.en => 'English',
+                    },
+                    selected: s.language == language,
+                    onTap: () => apply(s.copyWith(language: language)),
+                  ),
+              ],
+            ),
+          ],
+        ),
+        SectionCard(
+          title: t.clipboard,
           icon: Icons.content_paste_rounded,
           accent: c.coral,
           children: [
             SwitchRow(
               key: const Key('clipboard-switch'),
-              title: 'Automaticky mazať schránku',
-              subtitle: s.clipboardAutoClear
-                  ? 'Skopírované heslo sa zo schránky po čase vymaže.'
-                  : 'Skopírované heslá zostanú v schránke, kým ich neprepíšeš.',
+              title: t.clipboardAutoClear,
+              subtitle: s.clipboardAutoClear ? t.clipboardAutoClearOn : t.clipboardAutoClearOff,
               value: s.clipboardAutoClear,
               onChanged: (v) => apply(s.copyWith(clipboardAutoClear: v)),
             ),
             const SizedBox(height: 16),
-            const SectionLabel('Vymazať po'),
+            SectionLabel(t.clearAfter),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -74,19 +103,19 @@ class SettingsPage extends StatelessWidget {
           ],
         ),
         SectionCard(
-          title: 'Hlavné heslo',
+          title: t.masterPassword,
           icon: Icons.shield_rounded,
           accent: c.teal,
           children: [
             SwitchRow(
               key: const Key('remember-switch'),
-              title: 'Pamätať, kým je Chameo otvorené',
-              subtitle: 'Len v pamäti zariadenia, nikam sa neukladá. Po zatvorení appky zmizne.',
+              title: t.rememberMaster,
+              subtitle: t.rememberMasterHint,
               value: s.rememberMaster,
               onChanged: (v) => apply(s.copyWith(rememberMaster: v)),
             ),
             const SizedBox(height: 16),
-            const SectionLabel('Zabudnúť po nečinnosti'),
+            SectionLabel(t.forgetAfterIdle),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -94,11 +123,7 @@ class SettingsPage extends StatelessWidget {
               children: [
                 for (final minutes in AppSettings.forgetChoices)
                   ChoiceChipButton(
-                    label: switch (minutes) {
-                      0 => 'Až pri zatvorení',
-                      60 => '1 hodine',
-                      _ => '$minutes min',
-                    },
+                    label: t.forgetChoice(minutes),
                     selected: s.forgetAfterMinutes == minutes,
                     onTap: s.rememberMaster
                         ? () => apply(s.copyWith(forgetAfterMinutes: minutes))
@@ -113,13 +138,40 @@ class SettingsPage extends StatelessWidget {
             ),
           ],
         ),
+        if (_isDesktop)
+          SectionCard(
+            title: t.desktop,
+            icon: Icons.desktop_windows_rounded,
+            accent: c.primary,
+            children: [
+              if (_isWindows) ...[
+                SwitchRow(
+                  key: const Key('tray-switch'),
+                  title: t.closeToTray,
+                  subtitle: t.closeToTrayHint,
+                  value: s.closeToTray,
+                  onChanged: (v) => apply(s.copyWith(closeToTray: v)),
+                ),
+                const SizedBox(height: 16),
+              ],
+              SectionLabel(t.shortcuts),
+              const SizedBox(height: 10),
+              for (final (key, label) in [
+                ('E', t.navEncrypt),
+                ('D', t.navDecrypt),
+                ('G', t.navGenerator),
+                (',', t.navSettings),
+              ])
+                _ShortcutRow(keys: shortcutLabel(key), label: label),
+            ],
+          ),
         SectionCard(
-          title: 'Aktualizácie',
+          title: t.updates,
           icon: Icons.system_update_rounded,
           children: [_UpdateSection(vault: vault, clipboard: clipboard)],
         ),
         SectionCard(
-          title: 'O aplikácii',
+          title: t.about,
           icon: Icons.info_outline_rounded,
           accent: c.success,
           children: [
@@ -128,17 +180,60 @@ class SettingsPage extends StatelessWidget {
               style: TextStyle(color: c.textMuted),
             ),
             const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: () => showAboutChameo(context),
-                style: TextButton.styleFrom(foregroundColor: c.accentText, padding: EdgeInsets.zero),
-                child: const Text('Ako funguje Chameo'),
-              ),
+            Wrap(
+              spacing: 16,
+              children: [
+                TextButton(
+                  onPressed: () => showAboutChameo(context),
+                  style: TextButton.styleFrom(foregroundColor: c.accentText, padding: EdgeInsets.zero),
+                  child: Text(t.howChameoWorks),
+                ),
+                TextButton(
+                  key: const Key('whats-new-button'),
+                  onPressed: () => showWhatsNew(context),
+                  style: TextButton.styleFrom(foregroundColor: c.accentText, padding: EdgeInsets.zero),
+                  child: Text(t.whatsNew),
+                ),
+              ],
             ),
           ],
         ),
       ],
+    );
+  }
+}
+
+class _ShortcutRow extends StatelessWidget {
+  const _ShortcutRow({required this.keys, required this.label});
+
+  final String keys;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Container(
+            constraints: const BoxConstraints(minWidth: 64),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: c.input,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: c.outline),
+            ),
+            child: Text(
+              keys,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontFamily: kMono, fontSize: 12.5, color: c.text),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Text(label, style: TextStyle(color: c.textMuted))),
+        ],
+      ),
     );
   }
 }
@@ -208,12 +303,13 @@ class _VaultStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final t = S.of(context);
     final has = vault.hasPassword;
     final text = has
-        ? 'Hlavné heslo je teraz zapamätané.'
+        ? t.vaultHas
         : enabled
-            ? 'Zapamätá sa po prvom šifrovaní alebo dešifrovaní, alebo ho nastav teraz.'
-            : 'Vypnuté – hlavné heslo zadávaš zakaždým.';
+            ? t.vaultEmpty
+            : t.vaultOff;
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
       decoration: BoxDecoration(color: c.input, borderRadius: BorderRadius.circular(14)),
@@ -229,7 +325,7 @@ class _VaultStatus extends StatelessWidget {
             TextButton(
               onPressed: vault.forget,
               style: TextButton.styleFrom(foregroundColor: c.accentText),
-              child: const Text('Zabudnúť'),
+              child: Text(t.forget),
             )
           else if (enabled)
             TextButton(
@@ -238,7 +334,7 @@ class _VaultStatus extends StatelessWidget {
                 builder: (_) => _SetMasterDialog(vault: vault),
               ),
               style: TextButton.styleFrom(foregroundColor: c.accentText),
-              child: const Text('Nastaviť'),
+              child: Text(t.setNow),
             ),
         ],
       ),
@@ -270,12 +366,13 @@ class _SetMasterDialogState extends State<_SetMasterDialog> {
   }
 
   void _save() {
+    final t = S.of(context);
     if (_first.text.isEmpty) {
-      setState(() => _error = 'Zadaj hlavné heslo.');
+      setState(() => _error = t.enterMasterPassword);
       return;
     }
     if (_first.text != _second.text) {
-      setState(() => _error = 'Heslá sa nezhodujú.');
+      setState(() => _error = t.passwordsDontMatch);
       return;
     }
     final bytes = masterBytes(_first.text);
@@ -287,11 +384,12 @@ class _SetMasterDialogState extends State<_SetMasterDialog> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final t = S.of(context);
     return AlertDialog(
       backgroundColor: c.card,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      title: Text('Nastaviť hlavné heslo', style: TextStyle(fontWeight: FontWeight.w800, color: c.text)),
+      title: Text(t.setMasterTitle, style: TextStyle(fontWeight: FontWeight.w800, color: c.text)),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -300,16 +398,15 @@ class _SetMasterDialogState extends State<_SetMasterDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Chameo si ho zapamätá len v pamäti, kým je otvorené. Ak je iné ako to, '
-                'ktorým sú heslá zašifrované, dešifrovanie zlyhá.',
+                t.setMasterBody,
                 style: TextStyle(color: c.textMuted, height: 1.4),
               ),
               const SizedBox(height: 16),
-              SecretField(controller: _first, label: 'Hlavné heslo'),
+              SecretField(controller: _first, label: t.masterPassword),
               const SizedBox(height: 12),
               SecretField(
                 controller: _second,
-                label: 'Zopakuj hlavné heslo',
+                label: t.repeatMasterPassword,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _save(),
               ),
@@ -322,12 +419,12 @@ class _SetMasterDialogState extends State<_SetMasterDialog> {
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           style: TextButton.styleFrom(foregroundColor: c.textMuted),
-          child: const Text('Zrušiť'),
+          child: Text(t.cancel),
         ),
         TextButton(
           onPressed: _save,
           style: TextButton.styleFrom(foregroundColor: c.accentText),
-          child: const Text('Zapamätať'),
+          child: Text(t.remember),
         ),
       ],
     );
@@ -354,6 +451,7 @@ class _UpdateSectionState extends State<_UpdateSection> {
   bool get _isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   Future<void> _check() async {
+    final t = S.of(context);
     setState(() {
       _checking = true;
       _message = null;
@@ -364,23 +462,24 @@ class _UpdateSectionState extends State<_UpdateSection> {
       if (!mounted) return;
       setState(() {
         if (release == null) {
-          _message = 'Zatiaľ nie je zverejnená žiadna verzia.';
+          _message = t.noRelease;
         } else if (Updater.isNewer(release.version, appVersion)) {
           _release = release;
         } else {
-          _message = 'Máš najnovšiu verziu ($appVersion).';
+          _message = t.upToDate(appVersion);
         }
       });
     } on UpdateException catch (e) {
-      if (mounted) setState(() => _message = e.message);
+      if (mounted) setState(() => _message = t.updateError(e));
     } catch (_) {
-      if (mounted) setState(() => _message = 'Kontrola aktualizácií zlyhala.');
+      if (mounted) setState(() => _message = t.updateCheckFailed);
     } finally {
       if (mounted) setState(() => _checking = false);
     }
   }
 
   Future<void> _install(ReleaseInfo release) async {
+    final t = S.of(context);
     final installerUrl = release.windowsInstallerUrl;
     final apkUrl = release.androidApkUrl;
     try {
@@ -407,20 +506,21 @@ class _UpdateSectionState extends State<_UpdateSection> {
         }
         if (widget.clipboard.isActive) await widget.clipboard.clearNow();
         widget.vault.forget();
+        await WindowsTray.remove();
         await Updater.runWindowsInstaller(target);
         exit(0);
       } else if (_isAndroid && apkUrl != null) {
         await Updater.openInBrowser(apkUrl);
         if (mounted) {
-          showAppSnack(context, 'APK sa sťahuje v prehliadači – po stiahnutí ho otvor a nainštaluj.');
+          showAppSnack(context, t.apkDownloading);
         }
       } else {
         await Updater.openInBrowser(release.pageUrl);
       }
     } on UpdateException catch (e) {
-      if (mounted) setState(() => _message = e.message);
+      if (mounted) setState(() => _message = t.updateError(e));
     } catch (_) {
-      if (mounted) setState(() => _message = 'Aktualizácia zlyhala. Stiahni ju ručne z GitHubu.');
+      if (mounted) setState(() => _message = t.updateFailed);
     } finally {
       if (mounted && _progress != null && _progress! >= 1) setState(() => _progress = null);
     }
@@ -429,10 +529,10 @@ class _UpdateSectionState extends State<_UpdateSection> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final t = S.of(context);
     if (!Updater.available) {
       return Text(
-        'Kontrola aktualizácií funguje vo verzii stiahnutej z GitHubu. Táto verzia '
-        '($appVersion) bola zostavená lokálne.',
+        t.localBuild(appVersion),
         style: TextStyle(color: c.textMuted, height: 1.4),
       );
     }
@@ -441,7 +541,7 @@ class _UpdateSectionState extends State<_UpdateSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Nainštalovaná verzia $appVersion. Na internet sa Chameo pripojí len po stlačení tlačidla.',
+          t.installedVersion(appVersion),
           style: TextStyle(color: c.textMuted, height: 1.4),
         ),
         const SizedBox(height: 14),
@@ -449,7 +549,7 @@ class _UpdateSectionState extends State<_UpdateSection> {
           alignment: Alignment.centerLeft,
           child: SoftButton(
             key: const Key('check-updates'),
-            label: _checking ? 'Kontrolujem…' : 'Skontrolovať aktualizácie',
+            label: _checking ? t.checking : t.checkUpdates,
             icon: Icons.refresh_rounded,
             onPressed: _checking ? null : _check,
           ),
@@ -471,7 +571,7 @@ class _UpdateSectionState extends State<_UpdateSection> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Je dostupná verzia ${release.version}',
+                  t.versionAvailable(release.version),
                   style: TextStyle(fontWeight: FontWeight.w700, color: c.text, fontSize: 15),
                 ),
                 const SizedBox(height: 12),
@@ -479,18 +579,36 @@ class _UpdateSectionState extends State<_UpdateSection> {
                   AppProgressBar(value: _progress!),
                   const SizedBox(height: 8),
                   Text(
-                    'Sťahujem… ${(_progress! * 100).round()} %',
+                    t.downloading((_progress! * 100).round()),
                     style: TextStyle(color: c.textMuted, fontSize: 13),
                   ),
                 ] else
                   GradientButton(
                     label: _isWindows && release.windowsInstallerUrl != null
-                        ? 'Stiahnuť a nainštalovať'
-                        : 'Stiahnuť',
+                        ? t.downloadAndInstall
+                        : t.download,
                     icon: Icons.download_rounded,
                     onPressed: () => _install(release),
                   ),
               ],
+            ),
+          ),
+        ],
+        if (_isAndroid) ...[
+          const SizedBox(height: 18),
+          Divider(height: 1, color: c.outline),
+          const SizedBox(height: 16),
+          Text(t.obtainiumTitle, style: TextStyle(fontWeight: FontWeight.w700, color: c.text)),
+          const SizedBox(height: 4),
+          Text(t.obtainiumBody, style: TextStyle(color: c.textMuted, fontSize: 13, height: 1.4)),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SoftButton(
+              key: const Key('obtainium'),
+              label: t.addToObtainium,
+              icon: Icons.add_to_home_screen_rounded,
+              onPressed: () => Updater.openInBrowser(obtainiumAddUrl),
             ),
           ),
         ],
@@ -507,26 +625,26 @@ class _ConfirmInstallDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final t = S.of(context);
     return AlertDialog(
       backgroundColor: c.card,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      title: Text('Nainštalovať $version?', style: TextStyle(fontWeight: FontWeight.w800, color: c.text)),
+      title: Text(t.installQuestion(version), style: TextStyle(fontWeight: FontWeight.w800, color: c.text)),
       content: Text(
-        'Chameo sa zavrie, nainštaluje sa nová verzia a znova sa otvorí. '
-        'Zapamätané hlavné heslo sa zabudne a schránka sa vymaže.',
+        t.installBody,
         style: TextStyle(color: c.textMuted, height: 1.4),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
           style: TextButton.styleFrom(foregroundColor: c.textMuted),
-          child: const Text('Neskôr'),
+          child: Text(t.later),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(true),
           style: TextButton.styleFrom(foregroundColor: c.accentText),
-          child: const Text('Nainštalovať'),
+          child: Text(t.install),
         ),
       ],
     );

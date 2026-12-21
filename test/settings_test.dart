@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:chameo/src/l10n.dart';
 import 'package:chameo/src/settings.dart';
 import 'package:chameo/src/ui/theme.dart';
 
@@ -23,10 +24,29 @@ void main() {
       clipboardSeconds: 90,
       rememberMaster: false,
       forgetAfterMinutes: 0,
+      language: AppLanguage.en,
+      closeToTray: false,
+      lastSeenVersion: '1.4.0',
     );
     final json = jsonDecode(jsonEncode(s.toJson()));
     expect(AppSettings.fromJson(json), s);
     expect(AppSettings.fromJson(json).forgetAfter, isNull);
+  });
+
+  test('prvé spustenie vs. aktualizácia zo staršej verzie', () {
+    // Žiadny súbor = prvé spustenie: „Čo je nové“ sa neukáže.
+    expect(const AppSettings().lastSeenVersion, isNull);
+    // Súbor z 1.3 (bez lastSeenVersion) = aktualizácia.
+    expect(AppSettings.fromJson({'mode': 'dark'}).lastSeenVersion, '');
+    expect(AppSettings.fromJson({'lastSeenVersion': '1.4.0'}).lastSeenVersion, '1.4.0');
+    expect(AppSettings.fromJson({'lastSeenVersion': 'nezmysel'}).lastSeenVersion, '');
+  });
+
+  test('predvolene jazyk podľa systému a zatváranie do lišty', () {
+    const s = AppSettings();
+    expect(s.language, AppLanguage.system);
+    expect(s.closeToTray, isTrue);
+    expect(AppSettings.fromJson({'language': 'klingon'}).language, AppLanguage.system);
   });
 
   test('súbor z verzie 1.2 (len vzhľad) sa načíta, zvyšok je predvolený', () {

@@ -1,8 +1,17 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../changelog.dart';
 import '../clipboard_guard.dart';
+import '../l10n.dart';
 import '../master_vault.dart';
+import '../platform_bridge.dart';
+import '../settings.dart';
+import '../updater.dart';
+import '../vault_crypto.dart';
 import 'about.dart';
 import 'components.dart';
 import 'decrypt_page.dart';
@@ -12,21 +21,48 @@ import 'logo.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 
-typedef _Destination = ({IconData icon, IconData selectedIcon, String label});
+typedef _Destination = ({IconData icon, IconData selectedIcon, String label, String shortcut});
 
-const List<_Destination> _destinations = [
-  (icon: Icons.lock_outline_rounded, selectedIcon: Icons.lock_rounded, label: 'Zašifrovať'),
-  (icon: Icons.lock_open_outlined, selectedIcon: Icons.lock_open_rounded, label: 'Dešifrovať'),
-  (icon: Icons.casino_outlined, selectedIcon: Icons.casino_rounded, label: 'Generátor'),
-];
+List<_Destination> _destinations(S s) => [
+      (
+        icon: Icons.lock_outline_rounded,
+        selectedIcon: Icons.lock_rounded,
+        label: s.navEncrypt,
+        shortcut: 'E',
+      ),
+      (
+        icon: Icons.lock_open_outlined,
+        selectedIcon: Icons.lock_open_rounded,
+        label: s.navDecrypt,
+        shortcut: 'D',
+      ),
+      (
+        icon: Icons.casino_outlined,
+        selectedIcon: Icons.casino_rounded,
+        label: s.navGenerator,
+        shortcut: 'G',
+      ),
+    ];
+
+/// Ctrl na Windows/Linuxe, Cmd na Macu.
+bool get _isMac => !kIsWeb && Platform.isMacOS;
+bool get _isDesktop => !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
 
 /// Rozloženie aplikácie: na širokej obrazovke bočný panel (a od 1240 px aj
 /// pravý stĺpec), na mobile horná lišta s logom a spodná navigácia.
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.clipboard, required this.vault});
+  const HomeShell({
+    super.key,
+    required this.clipboard,
+    required this.vault,
+    required this.incoming,
+  });
 
   final ClipboardGuard clipboard;
   final MasterPasswordVault vault;
+
+  /// Zdieľaný text (Android), dlaždica alebo menu v lište (Windows).
+  final ValueNotifier<IncomingRequest?> incoming;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -38,6 +74,11 @@ const _settingsIndex = 3;
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   final _encryptSecret = TextEditingController();
+  final _decryptInput = TextEditingController();
+
+  /// Nastavenia otvorené ako samostatná obrazovka (mobil, úzke okno).
+  Route<void>? _settingsRoute;
+  S? _trayLanguage;
 
   void _select(int index) => setState(() => _index = index);
 
@@ -47,31 +88,133 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    widget.incoming.addListener(_onIncoming);
+    HardwareKeyboard.instance.addHandler(_onKey);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _onIncoming();
+      _maybeShowWhatsNew();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Texty menu v lište v jazyku appky (aj po zmene jazyka).
+    final s = S.of(context);
+    if (WindowsTray.supported && !identical(s, _trayLanguage)) {
+      _trayLanguage = s;
+      WindowsTray.configure(
+        tooltip: 'Chameo',
+        open: s.trayOpen,
+        generator: s.generatorTitle,
+        quit: s.trayQuit,
+        notice: s.trayNotice,
+      );
+    }
+  }
+
+  @override
   void dispose() {
+    widget.incoming.removeListener(_onIncoming);
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _encryptSecret.clear();
     _encryptSecret.dispose();
+    _decryptInput.dispose();
     super.dispose();
+  }
+
+  /// Zavrie samostatnú obrazovku nastavení, ak je otvorená navrchu.
+  /// Vráti false, ak je navrchu niečo iné (napr. dialóg).
+  bool _closeSettingsRoute() {
+    final route = _settingsRoute;
+    if (route == null || !route.isActive) return ModalRoute.of(context)?.isCurrent ?? true;
+    if (!route.isCurrent) return false;
+    Navigator.of(context).removeRoute(route);
+    _settingsRoute = null;
+    return true;
+  }
+
+  void _onIncoming() {
+    final request = widget.incoming.value;
+    if (request == null || !mounted) return;
+    widget.incoming.value = null;
+    _closeSettingsRoute();
+    if (request.page == 'generator') _select(2);
+    final text = request.text?.trim();
+    if (text == null || text.isEmpty) return;
+    if (VaultCrypto.looksEncrypted(text)) {
+      _decryptInput.text = text;
+      _select(1);
+    } else {
+      _encryptSecret.text = text;
+      _select(0);
+    }
+    showAppSnack(context, S.of(context).fromShare);
+  }
+
+  /// Ctrl+E / D / G = stránky, Ctrl+, = nastavenia (na Macu Cmd).
+  bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
+    final keyboard = HardwareKeyboard.instance;
+    final modifier = _isMac ? keyboard.isMetaPressed : keyboard.isControlPressed;
+    if (!modifier || keyboard.isAltPressed || keyboard.isShiftPressed) return false;
+    final target = switch (event.logicalKey) {
+      LogicalKeyboardKey.keyE => 0,
+      LogicalKeyboardKey.keyD => 1,
+      LogicalKeyboardKey.keyG => 2,
+      LogicalKeyboardKey.comma => _settingsIndex,
+      _ => null,
+    };
+    if (target == null) return false;
+    // Nad appkou je dialóg – skratky nechaj tak.
+    if (!_closeSettingsRoute()) return false;
+    final wide = MediaQuery.sizeOf(context).width >= Breakpoints.wide;
+    if (target == _settingsIndex && !wide) {
+      _openSettings();
+    } else {
+      _select(target);
+    }
+    return true;
+  }
+
+  /// Po aktualizácii raz ukáže, čo je nové. Pri prvom spustení nič.
+  void _maybeShowWhatsNew() {
+    final controller = SettingsScope.of(context);
+    final last = controller.value.lastSeenVersion;
+    if (last == appVersion) return;
+    controller.update(controller.value.copyWith(lastSeenVersion: appVersion));
+    if (last == null) return;
+    final entries = changesSince(last, appVersion);
+    if (entries.isNotEmpty) showWhatsNew(context, entries);
   }
 
   /// Na mobile sa nastavenia otvoria ako samostatná obrazovka.
   void _openSettings() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => Scaffold(
-          appBar: AppBar(
-            backgroundColor: context.colors.background,
-            surfaceTintColor: Colors.transparent,
-            systemOverlayStyle: overlayStyleFor(context.colors),
-          ),
-          body: SettingsPage(vault: widget.vault, clipboard: widget.clipboard),
+    if (_settingsRoute?.isActive ?? false) return;
+    final route = MaterialPageRoute<void>(
+      builder: (context) => Scaffold(
+        appBar: AppBar(
+          backgroundColor: context.colors.background,
+          surfaceTintColor: Colors.transparent,
+          systemOverlayStyle: overlayStyleFor(context.colors),
         ),
+        body: SettingsPage(vault: widget.vault, clipboard: widget.clipboard),
       ),
     );
+    _settingsRoute = route;
+    Navigator.of(context).push(route).whenComplete(() {
+      if (identical(_settingsRoute, route)) _settingsRoute = null;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final s = S.of(context);
+    final destinations = _destinations(s);
     final width = MediaQuery.sizeOf(context).width;
     final wide = width >= Breakpoints.wide;
     // Pri zúžení okna z nastavení späť na prvú stránku.
@@ -84,7 +227,11 @@ class _HomeShellState extends State<HomeShell> {
           vault: widget.vault,
           secretController: _encryptSecret,
         ),
-        DecryptPage(clipboard: widget.clipboard, vault: widget.vault),
+        DecryptPage(
+          clipboard: widget.clipboard,
+          vault: widget.vault,
+          inputController: _decryptInput,
+        ),
         GeneratorPage(clipboard: widget.clipboard, onEncrypt: _encryptGenerated),
         if (wide) SettingsPage(vault: widget.vault, clipboard: widget.clipboard),
       ],
@@ -99,7 +246,7 @@ class _HomeShellState extends State<HomeShell> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _Sidebar(selected: index, onSelect: _select),
+                _Sidebar(selected: index, onSelect: _select, destinations: destinations),
                 Expanded(
                   child: Stack(
                     children: [
@@ -136,7 +283,7 @@ class _HomeShellState extends State<HomeShell> {
         title: const ChameoLockup(markSize: 30, fontSize: 21),
         actions: [
           IconButton(
-            tooltip: 'Nastavenia',
+            tooltip: s.navSettings,
             color: c.textMuted,
             icon: const Icon(Icons.settings_rounded),
             onPressed: _openSettings,
@@ -173,7 +320,7 @@ class _HomeShellState extends State<HomeShell> {
               indicatorColor: c.primary,
               height: 70,
               destinations: [
-                for (final d in _destinations)
+                for (final d in destinations)
                   NavigationDestination(
                     icon: Icon(d.icon),
                     selectedIcon: Icon(d.selectedIcon),
@@ -189,14 +336,16 @@ class _HomeShellState extends State<HomeShell> {
 }
 
 class _Sidebar extends StatelessWidget {
-  const _Sidebar({required this.selected, required this.onSelect});
+  const _Sidebar({required this.selected, required this.onSelect, required this.destinations});
 
   final int selected;
   final ValueChanged<int> onSelect;
+  final List<_Destination> destinations;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final s = S.of(context);
     return Container(
       width: 252,
       decoration: BoxDecoration(
@@ -218,10 +367,11 @@ class _Sidebar extends StatelessWidget {
                     child: Align(alignment: Alignment.centerLeft, child: ChameoLockup()),
                   ),
                   const SizedBox(height: 44),
-                  for (var i = 0; i < _destinations.length; i++)
+                  for (var i = 0; i < destinations.length; i++)
                     _NavItem(
-                      icon: selected == i ? _destinations[i].selectedIcon : _destinations[i].icon,
-                      label: _destinations[i].label,
+                      icon: selected == i ? destinations[i].selectedIcon : destinations[i].icon,
+                      label: destinations[i].label,
+                      shortcut: _isDesktop ? shortcutLabel(destinations[i].shortcut) : null,
                       selected: selected == i,
                       onTap: () => onSelect(i),
                     ),
@@ -231,7 +381,8 @@ class _Sidebar extends StatelessWidget {
                   ),
                   _NavItem(
                     icon: selected == _settingsIndex ? Icons.settings_rounded : Icons.settings_outlined,
-                    label: 'Nastavenia',
+                    label: s.navSettings,
+                    shortcut: _isDesktop ? shortcutLabel(',') : null,
                     selected: selected == _settingsIndex,
                     onTap: () => onSelect(_settingsIndex),
                   ),
@@ -253,12 +404,16 @@ class _NavItem extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.shortcut,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
+
+  /// Klávesová skratka zobrazená vpravo (len na počítači).
+  final String? shortcut;
 
   @override
   Widget build(BuildContext context) {
@@ -278,13 +433,25 @@ class _NavItem extends StatelessWidget {
               children: [
                 Icon(icon, size: 21, color: fg),
                 const SizedBox(width: 14),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: fg,
+                Expanded(
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: fg,
+                    ),
                   ),
                 ),
+                if (shortcut != null)
+                  Text(
+                    shortcut!,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: selected ? Colors.white70 : c.textFaint,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -300,6 +467,7 @@ class _OfflineCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final s = S.of(context);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -315,7 +483,7 @@ class _OfflineCard extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Offline režim',
+                  s.offlineMode,
                   style: TextStyle(fontWeight: FontWeight.w700, color: c.text),
                 ),
               ),
@@ -323,7 +491,7 @@ class _OfflineCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            'Heslá sa nikam neukladajú ani neposielajú.',
+            s.offlineText,
             style: TextStyle(color: c.textMuted, fontSize: 13, height: 1.35),
           ),
           const SizedBox(height: 6),
@@ -334,7 +502,7 @@ class _OfflineCard extends StatelessWidget {
               padding: EdgeInsets.zero,
               minimumSize: const Size(0, 36),
             ),
-            child: const Text('Ako to funguje'),
+            child: Text(s.howItWorks),
           ),
         ],
       ),
@@ -351,6 +519,7 @@ class _SidePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final s = S.of(context);
     return SizedBox(
       width: 300,
       child: ListView(
@@ -359,10 +528,8 @@ class _SidePanel extends StatelessWidget {
           ListenableBuilder(
             listenable: clipboard,
             builder: (context, _) => _InfoCard(
-              title: 'Schránka',
-              subtitle: clipboard.isActive
-                  ? 'Vymaže sa o ${clipboard.secondsLeft} s'
-                  : 'Nič nečaká na vymazanie',
+              title: s.clipboard,
+              subtitle: clipboard.isActive ? s.clearsIn(clipboard.secondsLeft) : s.nothingToClear,
               icon: Icons.content_paste_rounded,
               color: c.coral,
               progress: clipboard.isActive ? clipboard.progress : 0,
@@ -374,26 +541,26 @@ class _SidePanel extends StatelessWidget {
                         padding: EdgeInsets.zero,
                         minimumSize: const Size(0, 32),
                       ),
-                      child: const Text('Vymazať teraz'),
+                      child: Text(s.clearNow),
                     )
                   : null,
             ),
           ),
           _InfoCard(
-            title: 'Šifra',
-            subtitle: 'AES-256-GCM s náhodným nonce',
+            title: s.cipher,
+            subtitle: s.cipherText,
             icon: Icons.lock_rounded,
             color: c.primary,
           ),
           _InfoCard(
-            title: 'Kľúč',
-            subtitle: 'Argon2id · 64 MiB · 3 iterácie',
+            title: s.key,
+            subtitle: s.keyText,
             icon: Icons.key_rounded,
             color: c.pink,
           ),
           _InfoCard(
-            title: 'Úložisko',
-            subtitle: 'Heslá nikdy – uložia sa len nastavenia',
+            title: s.storage,
+            subtitle: s.storageText,
             icon: Icons.cloud_off_rounded,
             color: c.success,
           ),

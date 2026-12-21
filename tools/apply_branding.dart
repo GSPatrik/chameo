@@ -1,6 +1,9 @@
 // Nastaví názov „Chameo“, tmavé štartovacie pozadie a prístup na internet
 // (len pre tlačidlo „Skontrolovať aktualizácie“) v súboroch, ktoré
-// vygeneruje `flutter create`. Dá sa spúšťať opakovane.
+// vygeneruje `flutter create`. Pridá aj zdieľanie a dlaždicu na Androide
+// a ikonu v lište na Windows (windows/runner/tray_icon.cpp).
+// Dá sa spúšťať opakovane. Ak sa šablóna Flutteru zmení tak, že sa niečo
+// nedá vložiť, skončí s chybou (aby funkcia potichu nezmizla).
 //
 //   dart run tools/apply_branding.dart
 
@@ -66,16 +69,150 @@ final Map<String, List<Patch>> patches = {
 };
 
 /// Vloží [insert] pred prvý výskyt [anchor], ak tam [marker] ešte nie je.
-int _insertOnce(String path, {required String marker, required String anchor, required String insert}) {
+int _insertOnce(String path, {required String marker, required String anchor, required String insert}) =>
+    _patch(path, marker: marker, anchor: RegExp(RegExp.escape(anchor)), insert: insert);
+
+/// Vloží [insert] pred (alebo za, ak [after]) prvú zhodu [anchor], ak tam
+/// [marker] ešte nie je. Zvláda CRLF aj LF. Ak súbor existuje a miesto sa
+/// nenájde, nastaví chybový kód.
+int _patch(
+  String path, {
+  required String marker,
+  required RegExp anchor,
+  required String insert,
+  bool after = false,
+}) {
   final file = File(path);
   if (!file.existsSync()) return 0;
-  final text = file.readAsStringSync();
-  if (text.contains(marker)) return 0;
-  final i = text.indexOf(anchor);
-  if (i < 0) return 0;
-  file.writeAsStringSync(text.substring(0, i) + insert + text.substring(i));
+  final raw = file.readAsStringSync();
+  if (raw.contains(marker)) return 0;
+  final crlf = raw.contains('\r\n');
+  final text = raw.replaceAll('\r\n', '\n');
+  final match = anchor.firstMatch(text);
+  if (match == null) {
+    stderr.writeln('  CHYBA: v $path sa nenašlo miesto pre „$marker“.');
+    exitCode = 1;
+    return 0;
+  }
+  final at = after ? match.end : match.start;
+  var out = text.substring(0, at) + insert + text.substring(at);
+  if (crlf) out = out.replaceAll('\n', '\r\n');
+  file.writeAsStringSync(out);
   stdout.writeln('  upravené: $path');
   return 1;
+}
+
+/// Android: zdieľanie textu do Chameo a dlaždica generátora.
+int _patchAndroidManifest() {
+  const manifest = 'android/app/src/main/AndroidManifest.xml';
+  var changed = 0;
+  changed += _patch(
+    manifest,
+    marker: 'android.intent.action.SEND',
+    anchor: RegExp(r'\n(\s*)</activity>'),
+    insert: '''
+
+            <!-- Zdieľať → Chameo: text z inej appky -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>''',
+  );
+  changed += _patch(
+    manifest,
+    marker: 'GeneratorTileService',
+    anchor: RegExp(r'\n(\s*)</application>'),
+    insert: '''
+
+        <!-- Dlaždica v rýchlych nastaveniach: otvorí generátor hesiel -->
+        <service
+            android:name=".GeneratorTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_generator"
+            android:label="@string/chameo_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>''',
+  );
+  return changed;
+}
+
+/// Windows: ikona v lište (tray_icon.cpp) a jedna spustená kópia appky.
+int _patchWindowsRunner() {
+  var changed = 0;
+  changed += _patch(
+    'windows/runner/CMakeLists.txt',
+    marker: 'tray_icon.cpp',
+    anchor: RegExp(r'"flutter_window\.cpp"\n'),
+    after: true,
+    insert: '  "tray_icon.cpp"\n',
+  );
+  const header = 'windows/runner/flutter_window.h';
+  changed += _patch(
+    header,
+    marker: '#include "tray_icon.h"',
+    anchor: RegExp(r'#include "win32_window\.h"\n'),
+    after: true,
+    insert: '#include "tray_icon.h"\n',
+  );
+  changed += _patch(
+    header,
+    marker: 'std::unique_ptr<TrayIcon> tray_',
+    anchor: RegExp(r'\n};\s*\n\s*#endif'),
+    insert: '\n\n  // Ikona v lište pri hodinách (Chameo).\n  std::unique_ptr<TrayIcon> tray_;',
+  );
+  const window = 'windows/runner/flutter_window.cpp';
+  changed += _patch(
+    window,
+    marker: 'std::make_unique<TrayIcon>',
+    anchor: RegExp(r'  SetChildContent\('),
+    insert: '  tray_ = std::make_unique<TrayIcon>(GetHandle(), flutter_controller_->engine()->messenger());\n',
+  );
+  changed += _patch(
+    window,
+    marker: 'tray_ = nullptr',
+    anchor: RegExp(r'void FlutterWindow::OnDestroy\(\) \{\n'),
+    after: true,
+    insert: '  // Ikona a jej kanál musia zaniknúť skôr ako Flutter.\n  tray_ = nullptr;\n',
+  );
+  changed += _patch(
+    window,
+    marker: 'tray_->HandleMessage',
+    anchor: RegExp(r'FlutterWindow::MessageHandler\([^)]*\)[^{]*\{\n'),
+    after: true,
+    insert: '''  if (tray_) {
+    std::optional<LRESULT> tray_result = tray_->HandleMessage(hwnd, message, wparam, lparam);
+    if (tray_result) {
+      return *tray_result;
+    }
+  }
+
+''',
+  );
+  const mainCpp = 'windows/runner/main.cpp';
+  changed += _patch(
+    mainCpp,
+    marker: '#include "tray_icon.h"',
+    anchor: RegExp(r'#include "flutter_window\.h"\n'),
+    after: true,
+    insert: '#include "tray_icon.h"\n',
+  );
+  changed += _patch(
+    mainCpp,
+    marker: 'ActivateRunningInstance()',
+    anchor: RegExp(r'wWinMain\([^)]*\)\s*\{\n'),
+    after: true,
+    insert: '''  // Chameo už beží (napr. skryté v lište) – ukáž ho namiesto druhej kópie.
+  if (ActivateRunningInstance()) {
+    return EXIT_SUCCESS;
+  }
+
+''',
+  );
+  return changed;
 }
 
 void main() {
@@ -100,6 +237,9 @@ void main() {
       insert: '\t<key>com.apple.security.network.client</key>\n\t<true/>\n',
     );
   }
+
+  changed += _patchAndroidManifest();
+  changed += _patchWindowsRunner();
 
   for (final entry in patches.entries) {
     final file = File(entry.key);

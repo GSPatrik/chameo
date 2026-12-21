@@ -5,23 +5,31 @@ import 'package:flutter/services.dart';
 
 import '../clipboard_guard.dart';
 import '../crypto_runner.dart';
+import '../l10n.dart';
 import '../master_vault.dart';
 import '../vault_crypto.dart';
 import 'components.dart';
 import 'theme.dart';
 
 class DecryptPage extends StatefulWidget {
-  const DecryptPage({super.key, required this.clipboard, required this.vault});
+  const DecryptPage({
+    super.key,
+    required this.clipboard,
+    required this.vault,
+    required this.inputController,
+  });
 
   final ClipboardGuard clipboard;
   final MasterPasswordVault vault;
+
+  /// Patrí shellu, aby doň mohol vložiť text zdieľaný z inej appky.
+  final TextEditingController inputController;
 
   @override
   State<DecryptPage> createState() => _DecryptPageState();
 }
 
 class _DecryptPageState extends State<DecryptPage> {
-  final _encoded = TextEditingController();
   final _master = TextEditingController();
   late final AppLifecycleListener _lifecycle;
 
@@ -34,6 +42,7 @@ class _DecryptPageState extends State<DecryptPage> {
   int _epoch = 0;
 
   MasterPasswordVault get _vault => widget.vault;
+  TextEditingController get _encoded => widget.inputController;
 
   @override
   void initState() {
@@ -70,12 +79,13 @@ class _DecryptPageState extends State<DecryptPage> {
 
   Future<void> _decrypt() async {
     FocusScope.of(context).unfocus();
+    final s = S.of(context);
     final remembered = _vault.hasPassword;
     final String? problem;
     if (_encoded.text.trim().isEmpty) {
-      problem = 'Vlož zašifrovaný text.';
+      problem = s.pasteEncrypted;
     } else if (!remembered && _master.text.isEmpty) {
-      problem = 'Zadaj hlavné heslo.';
+      problem = s.enterMasterPassword;
     } else {
       problem = null;
     }
@@ -89,7 +99,7 @@ class _DecryptPageState extends State<DecryptPage> {
     if (remembered) {
       final fromVault = _vault.take();
       if (fromVault == null) {
-        setState(() => _error = 'Zapamätané hlavné heslo medzitým vypršalo – zadaj ho znova.');
+        setState(() => _error = s.masterExpired);
         return;
       }
       forCrypto = fromVault;
@@ -118,10 +128,7 @@ class _DecryptPageState extends State<DecryptPage> {
     } catch (e) {
       if (!mounted) return;
       final wrong = e is VaultException && e.error == VaultError.wrongPasswordOrCorrupted;
-      setState(() => _error = remembered && wrong
-          ? 'Zapamätané hlavné heslo k tomuto textu nesedí (alebo bol text zmenený). '
-              'Ak je zašifrovaný iným heslom, ťukni na Zabudnúť a zadaj ho.'
-          : vaultErrorMessage(e));
+      setState(() => _error = remembered && wrong ? s.rememberedDoesntMatch : s.vaultError(e));
     } finally {
       if (typed != null) wipeBytes(typed);
       if (mounted) setState(() => _busy = false);
@@ -132,7 +139,6 @@ class _DecryptPageState extends State<DecryptPage> {
   void dispose() {
     _lifecycle.dispose();
     _master.clear();
-    _encoded.dispose();
     _master.dispose();
     super.dispose();
   }
@@ -140,14 +146,12 @@ class _DecryptPageState extends State<DecryptPage> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final s = S.of(context);
     return PageScroll(
       children: [
-        const PageHeader(
-          title: 'Dešifruj heslo',
-          subtitle: 'Vlož text zo správcu hesiel a zadaj hlavné heslo.',
-        ),
+        PageHeader(title: s.decryptTitle, subtitle: s.decryptSubtitle),
         SectionCard(
-          title: 'Zašifrovaný text',
+          title: s.encryptedText,
           icon: Icons.notes_rounded,
           accent: c.pink,
           children: [
@@ -164,9 +168,9 @@ class _DecryptPageState extends State<DecryptPage> {
               style: TextStyle(fontFamily: kMono, fontSize: 13.5, height: 1.5, color: c.text),
               decoration: appInputDecoration(
                 c,
-                label: 'Text začínajúci napr. AQ…',
+                label: s.encryptedTextLabel,
                 suffix: IconButton(
-                  tooltip: 'Vložiť zo schránky',
+                  tooltip: s.pasteFromClipboard,
                   icon: const Icon(Icons.content_paste_go_rounded),
                   onPressed: _busy ? null : _paste,
                 ),
@@ -175,7 +179,7 @@ class _DecryptPageState extends State<DecryptPage> {
           ],
         ),
         SectionCard(
-          title: 'Hlavné heslo',
+          title: s.masterPassword,
           icon: Icons.shield_rounded,
           accent: c.coral,
           children: [
@@ -185,7 +189,7 @@ class _DecryptPageState extends State<DecryptPage> {
                   ? RememberedMasterTile(onForget: _vault.forget)
                   : SecretField(
                       controller: _master,
-                      label: 'Hlavné heslo',
+                      label: s.masterPassword,
                       enabled: !_busy,
                       textInputAction: TextInputAction.done,
                       onSubmitted: (_) => _decrypt(),
@@ -196,16 +200,16 @@ class _DecryptPageState extends State<DecryptPage> {
         const SizedBox(height: 4),
         GradientButton(
           key: const Key('decrypt-button'),
-          label: 'Dešifrovať',
+          label: s.decryptButton,
           icon: Icons.lock_open_rounded,
           busy: _busy,
-          busyLabel: 'Odvodzujem kľúč…',
+          busyLabel: s.derivingKey,
           onPressed: _decrypt,
         ),
         if (_error != null) ErrorBanner(_error!),
         if (_result != null)
           ResultCard(
-            title: 'Dešifrované heslo',
+            title: s.decryptedPassword,
             value: _result!,
             clipboard: widget.clipboard,
             obscured: _resultHidden,

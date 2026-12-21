@@ -220,6 +220,17 @@ abstract final class VaultCrypto {
     }
   }
 
+  /// Vyzerá [text] ako výstup Chameo? (Base64, známa verzia, dosť dlhý.)
+  /// Nič nedešifruje – slúži len na rozhodnutie, kam vložiť zdieľaný text.
+  static bool looksEncrypted(String text) {
+    try {
+      final data = _decodeBase64(text.trim());
+      return data.length >= headerLength + tagLength && kdfParams.containsKey(data[0]);
+    } on VaultException {
+      return false;
+    }
+  }
+
   static Uint8List _decodeBase64(String input) {
     final compact = input.replaceAll(RegExp(r'\s'), '');
     if (compact.isEmpty) {

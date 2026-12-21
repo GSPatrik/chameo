@@ -10,7 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Verzia appky (musí sedieť s pubspec.yaml – kontroluje to test).
-const appVersion = '1.3.0';
+const appVersion = '1.4.0';
 
 /// "vlastnik/chameo" – doplní ho GitHub pri zostavení
 /// (--dart-define=CHAMEO_REPO=...). Lokálne zostavenia ho nemajú.
@@ -20,11 +20,25 @@ const githubRepo = String.fromEnvironment('CHAMEO_REPO');
 const windowsAssetName = 'Chameo-Setup.exe';
 const androidAssetName = 'Chameo.apk';
 
+/// Adresa repozitára na GitHube (len vo verzii z GitHubu).
+String get githubPageUrl => 'https://github.com/$githubRepo';
+
+/// Odkaz, ktorý pridá Chameo do appky Obtainium (cez jej presmerovaciu stránku).
+String get obtainiumAddUrl =>
+    'https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/$githubPageUrl';
+
+enum UpdateError { unexpectedResponse, httpError, offline, timeout, tls, downloadFailed }
+
+/// Chyba aktualizácie; text pre používateľa skladá UI (v jeho jazyku).
 class UpdateException implements Exception {
-  const UpdateException(this.message);
-  final String message;
+  const UpdateException(this.kind, [this.code]);
+  final UpdateError kind;
+
+  /// HTTP kód pri [UpdateError.httpError] a [UpdateError.downloadFailed].
+  final int? code;
+
   @override
-  String toString() => message;
+  String toString() => 'UpdateException(${kind.name}${code == null ? '' : ', $code'})';
 }
 
 @immutable
@@ -42,12 +56,12 @@ class ReleaseInfo {
   final String? androidApkUrl;
 
   factory ReleaseInfo.fromGitHubJson(Object? json) {
-    if (json is! Map) throw const UpdateException('Neočakávaná odpoveď GitHubu.');
+    if (json is! Map) throw const UpdateException(UpdateError.unexpectedResponse);
     final Map<Object?, Object?> map = json;
     final tag = map['tag_name'];
     final page = map['html_url'];
     if (tag is! String || page is! String) {
-      throw const UpdateException('Neočakávaná odpoveď GitHubu.');
+      throw const UpdateException(UpdateError.unexpectedResponse);
     }
     String? asset(String name) {
       final assets = map['assets'];
@@ -105,15 +119,15 @@ abstract final class Updater {
       final body = await response.transform(utf8.decoder).join();
       if (response.statusCode == 404) return null;
       if (response.statusCode != 200) {
-        throw UpdateException('GitHub odpovedal chybou ${response.statusCode}. Skús neskôr.');
+        throw UpdateException(UpdateError.httpError, response.statusCode);
       }
       return ReleaseInfo.fromGitHubJson(jsonDecode(body));
     } on SocketException {
-      throw const UpdateException('Nie je pripojenie na internet.');
+      throw const UpdateException(UpdateError.offline);
     } on TimeoutException {
-      throw const UpdateException('GitHub neodpovedá. Skús neskôr.');
+      throw const UpdateException(UpdateError.timeout);
     } on HandshakeException {
-      throw const UpdateException('Zabezpečené spojenie s GitHubom zlyhalo.');
+      throw const UpdateException(UpdateError.tls);
     } finally {
       client.close(force: true);
     }
@@ -127,7 +141,7 @@ abstract final class Updater {
       request.headers.set(HttpHeaders.userAgentHeader, 'Chameo/$appVersion');
       final response = await request.close();
       if (response.statusCode != 200) {
-        throw UpdateException('Sťahovanie zlyhalo (${response.statusCode}).');
+        throw UpdateException(UpdateError.downloadFailed, response.statusCode);
       }
       final total = response.contentLength;
       var received = 0;
@@ -143,7 +157,7 @@ abstract final class Updater {
       }
       return target;
     } on SocketException {
-      throw const UpdateException('Nie je pripojenie na internet.');
+      throw const UpdateException(UpdateError.offline);
     } finally {
       client.close(force: true);
     }

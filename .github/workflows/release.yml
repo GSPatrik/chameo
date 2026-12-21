@@ -2,7 +2,9 @@
 # ktorá ešte nie je vydaná (alebo pri značke v* či ručnom spustení),
 # zostaví Windows inštalátor a Android APK a zverejní ich ako GitHub
 # Release s pevnými názvami: Chameo-Setup.exe a Chameo.apk.
-# Nové vydanie = zvýšiť version v pubspec.yaml a pushnúť do main.
+# Nové vydanie = zvýšiť version v pubspec.yaml, doplniť lib/src/changelog.dart
+# a pushnúť do main. Push na inú vetvu inštalátor a APK len zostaví (bez
+# vydania) – na overenie pred vydaním; výsledky sú v záložke Actions.
 #
 # Stály podpis APK: secret ANDROID_KEYSTORE_BASE64 (base64 PKCS12 kľúča
 # s aliasom androiddebugkey a heslom android). Bez neho sa APK nezostaví,
@@ -12,7 +14,7 @@ name: Zostavenie a vydanie
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -37,6 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       value: ${{ steps.v.outputs.value }}
+      build: ${{ steps.v.outputs.build }}
       release: ${{ steps.v.outputs.release }}
     steps:
       - uses: actions/checkout@v4
@@ -47,24 +50,32 @@ jobs:
         run: |
           VERSION=$(sed -n 's/^version:[[:space:]]*\([0-9.]*\).*/\1/p' pubspec.yaml)
           echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/heads/* && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "Vetva $GITHUB_REF_NAME – len zostavenie, bez vydania."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             if [[ "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
               echo "::error::Značka $GITHUB_REF_NAME nesedí s verziou v pubspec.yaml ($VERSION)."
               exit 1
             fi
-            echo "release=true" >> "$GITHUB_OUTPUT"
+            RELEASE=true
           elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            echo "release=true" >> "$GITHUB_OUTPUT"
+            RELEASE=true
           elif gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "Verzia $VERSION už je vydaná, nič sa nezostavuje."
-            echo "release=false" >> "$GITHUB_OUTPUT"
+            RELEASE=false
           else
             echo "Verzia $VERSION ešte nie je vydaná – zostaví sa a vydá."
-            echo "release=true" >> "$GITHUB_OUTPUT"
+            RELEASE=true
           fi
+          echo "build=$RELEASE" >> "$GITHUB_OUTPUT"
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
 
   android:
-    if: needs.version.outputs.release == 'true'
+    if: needs.version.outputs.build == 'true'
     needs: [test, version]
     runs-on: ubuntu-latest
     steps:
@@ -82,7 +93,7 @@ jobs:
       - run: flutter pub get
       - name: Ikony
         run: dart run flutter_launcher_icons
-      - name: Názov, tmavý štart, internet pre updater
+      - name: Názov, tmavý štart, internet pre updater, zdieľanie, dlaždica
         run: dart run tools/apply_branding.dart
       - name: Podpisový kľúč
         env:
@@ -99,13 +110,17 @@ jobs:
       - name: APK
         run: flutter build apk --release --dart-define=CHAMEO_REPO=${{ github.repository }}
       - run: cp build/app/outputs/flutter-apk/app-release.apk Chameo.apk
+      - name: Text vydania zo zoznamu zmien
+        run: dart run tools/release_notes.dart ${{ needs.version.outputs.value }} > release-notes.md
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: Chameo.apk
+          path: |
+            Chameo.apk
+            release-notes.md
 
   windows:
-    if: needs.version.outputs.release == 'true'
+    if: needs.version.outputs.build == 'true'
     needs: [test, version]
     runs-on: windows-latest
     steps:
@@ -119,7 +134,7 @@ jobs:
       - run: flutter pub get
       - name: Ikony
         run: dart run flutter_launcher_icons
-      - name: Názov
+      - name: Názov, ikona v lište, jedna spustená kópia
         run: dart run tools/apply_branding.dart
       - name: Zostavenie
         run: flutter build windows --release --dart-define=CHAMEO_REPO=${{ github.repository }}
@@ -140,6 +155,7 @@ jobs:
           path: Chameo-Setup.exe
 
   release:
+    if: needs.version.outputs.release == 'true'
     needs: [version, android, windows]
     runs-on: ubuntu-latest
     steps:
@@ -156,9 +172,4 @@ jobs:
           files: |
             dist/Chameo-Setup.exe
             dist/Chameo.apk
-          body: |
-            **Windows:** stiahni `Chameo-Setup.exe` a spusti ho. Ak Windows zobrazí varovanie, zvoľ *Viac informácií → Spustiť aj tak*.
-
-            **Android:** stiahni `Chameo.apk` priamo v mobile a otvor ho. Povoľ inštaláciu z prehliadača; pri varovaní Play Protect zvoľ *Napriek tomu inštalovať*.
-
-            Aktualizácia neskôr: v appke **Nastavenia → Skontrolovať aktualizácie**.
+          body_path: dist/release-notes.md

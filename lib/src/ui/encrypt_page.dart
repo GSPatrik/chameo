@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../clipboard_guard.dart';
 import '../crypto_runner.dart';
+import '../l10n.dart';
 import '../master_vault.dart';
 import '../password_generator.dart';
 import '../vault_crypto.dart';
@@ -65,19 +66,20 @@ class _EncryptPageState extends State<EncryptPage> {
 
   void _quickGenerate() {
     _secret.text = PasswordGenerator.generate(const GeneratorOptions());
-    showAppSnack(context, 'Vygenerované silné heslo (20 znakov).');
+    showAppSnack(context, S.of(context).generatedStrong);
   }
 
   Future<void> _encrypt() async {
     FocusScope.of(context).unfocus();
+    final s = S.of(context);
     final remembered = _vault.hasPassword;
     final String? problem;
     if (_secret.text.isEmpty) {
-      problem = 'Zadaj heslo, ktoré chceš zašifrovať.';
+      problem = s.enterSecret;
     } else if (!remembered && _master.text.isEmpty) {
-      problem = 'Zadaj hlavné heslo.';
+      problem = s.enterMasterPassword;
     } else if (!remembered && _master.text != _masterAgain.text) {
-      problem = 'Hlavné heslá sa nezhodujú.';
+      problem = s.mastersDontMatch;
     } else {
       problem = null;
     }
@@ -92,7 +94,7 @@ class _EncryptPageState extends State<EncryptPage> {
     if (remembered) {
       final fromVault = _vault.take();
       if (fromVault == null) {
-        setState(() => _error = 'Zapamätané hlavné heslo medzitým vypršalo – zadaj ho znova.');
+        setState(() => _error = s.masterExpired);
         return;
       }
       forCrypto = fromVault;
@@ -118,7 +120,7 @@ class _EncryptPageState extends State<EncryptPage> {
       setState(() => _result = result);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = vaultErrorMessage(e));
+      setState(() => _error = s.vaultError(e));
     } finally {
       if (typed != null) wipeBytes(typed);
       if (mounted) setState(() => _busy = false);
@@ -138,23 +140,21 @@ class _EncryptPageState extends State<EncryptPage> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final s = S.of(context);
     return PageScroll(
       children: [
-        const PageHeader(
-          title: 'Zašifruj heslo',
-          subtitle: 'Výsledok je jeden riadok textu – vlož si ho do správcu hesiel.',
-        ),
+        PageHeader(title: s.encryptTitle, subtitle: s.encryptSubtitle),
         SectionCard(
-          title: 'Čo chceš zašifrovať',
+          title: s.whatToEncrypt,
           icon: Icons.key_rounded,
           accent: c.teal,
           children: [
             SecretField(
               controller: _secret,
-              label: 'Heslo',
+              label: s.password,
               enabled: !_busy,
               extraAction: IconButton(
-                tooltip: 'Vygenerovať silné heslo',
+                tooltip: s.generateStrong,
                 icon: const Icon(Icons.casino_rounded),
                 color: c.accentText,
                 onPressed: _busy ? null : _quickGenerate,
@@ -163,7 +163,7 @@ class _EncryptPageState extends State<EncryptPage> {
           ],
         ),
         SectionCard(
-          title: 'Hlavné heslo',
+          title: s.masterPassword,
           icon: Icons.shield_rounded,
           accent: c.coral,
           children: [
@@ -178,14 +178,14 @@ class _EncryptPageState extends State<EncryptPage> {
                   children: [
                     SecretField(
                       controller: _master,
-                      label: 'Hlavné heslo',
-                      helperText: 'Aspoň 12 znakov alebo 4 náhodné slová. Ak ho zabudneš, heslo sa nedá obnoviť.',
+                      label: s.masterPassword,
+                      helperText: s.masterHelper,
                       enabled: !_busy,
                     ),
                     const SizedBox(height: 14),
                     SecretField(
                       controller: _masterAgain,
-                      label: 'Zopakuj hlavné heslo',
+                      label: s.repeatMasterPassword,
                       enabled: !_busy,
                       textInputAction: TextInputAction.done,
                       onSubmitted: (_) => _encrypt(),
@@ -193,7 +193,7 @@ class _EncryptPageState extends State<EncryptPage> {
                     if (_vault.enabled) ...[
                       const SizedBox(height: 10),
                       Text(
-                        'Po zašifrovaní si ho Chameo zapamätá, kým je otvorené.',
+                        s.rememberAfterEncrypt,
                         style: TextStyle(fontSize: 12.5, color: c.textMuted),
                       ),
                     ],
@@ -206,16 +206,16 @@ class _EncryptPageState extends State<EncryptPage> {
         const SizedBox(height: 4),
         GradientButton(
           key: const Key('encrypt-button'),
-          label: 'Zašifrovať',
+          label: s.encryptButton,
           icon: Icons.lock_rounded,
           busy: _busy,
-          busyLabel: 'Odvodzujem kľúč…',
+          busyLabel: s.derivingKey,
           onPressed: _encrypt,
         ),
         if (_error != null) ErrorBanner(_error!),
         if (_result != null)
           ResultCard(
-            title: 'Hotovo – vlož do správcu hesiel',
+            title: s.encryptDone,
             value: _result!,
             clipboard: widget.clipboard,
           ),

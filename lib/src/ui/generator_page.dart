@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../clipboard_guard.dart';
+import '../l10n.dart';
 import '../password_generator.dart';
 import 'components.dart';
 import 'theme.dart';
@@ -55,20 +56,18 @@ class _GeneratorPageState extends State<GeneratorPage> {
   Future<void> _copy() async {
     await widget.clipboard.copy(_password);
     if (!mounted) return;
-    showAppSnack(context, copiedMessage(widget.clipboard));
+    showAppSnack(context, copiedMessage(context, widget.clipboard));
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final s = S.of(context);
     final bits = PasswordGenerator.entropyBits(_options);
     final o = _options;
     return PageScroll(
       children: [
-        const PageHeader(
-          title: 'Generátor hesiel',
-          subtitle: 'Silné náhodné heslo, ktoré si nemusíš pamätať. Rovno ho zašifruj.',
-        ),
+        PageHeader(title: s.generatorTitle, subtitle: s.generatorSubtitle),
         _PasswordCard(
           password: _password,
           bits: bits,
@@ -77,14 +76,14 @@ class _GeneratorPageState extends State<GeneratorPage> {
           onEncrypt: () => widget.onEncrypt(_password),
         ),
         SectionCard(
-          title: 'Nastavenia',
+          title: s.generatorOptions,
           icon: Icons.tune_rounded,
           accent: c.pink,
           children: [
             Row(
               children: [
                 Expanded(
-                  child: Text('Dĺžka', style: TextStyle(fontWeight: FontWeight.w600, color: c.text)),
+                  child: Text(s.length, style: TextStyle(fontWeight: FontWeight.w600, color: c.text)),
                 ),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -93,7 +92,7 @@ class _GeneratorPageState extends State<GeneratorPage> {
                     borderRadius: BorderRadius.circular(99),
                   ),
                   child: Text(
-                    '${o.length} znakov',
+                    s.characters(o.length),
                     style: TextStyle(color: c.accentText, fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -108,28 +107,28 @@ class _GeneratorPageState extends State<GeneratorPage> {
               onChanged: (v) => _update(o.copyWith(length: v.round())),
             ),
             _ToggleRow(
-              title: 'Malé písmená',
+              title: s.lowercase,
               sample: 'a–z',
               value: o.lowercase,
               locked: o.lowercase && o.enabledGroups == 1,
               onChanged: (v) => _update(o.copyWith(lowercase: v)),
             ),
             _ToggleRow(
-              title: 'Veľké písmená',
+              title: s.uppercase,
               sample: 'A–Z',
               value: o.uppercase,
               locked: o.uppercase && o.enabledGroups == 1,
               onChanged: (v) => _update(o.copyWith(uppercase: v)),
             ),
             _ToggleRow(
-              title: 'Číslice',
+              title: s.digits,
               sample: '0–9',
               value: o.digits,
               locked: o.digits && o.enabledGroups == 1,
               onChanged: (v) => _update(o.copyWith(digits: v)),
             ),
             _ToggleRow(
-              title: 'Symboly',
+              title: s.symbols,
               sample: r'! # $ % & * …',
               value: o.symbols,
               locked: o.symbols && o.enabledGroups == 1,
@@ -137,8 +136,8 @@ class _GeneratorPageState extends State<GeneratorPage> {
             ),
             const Divider(height: 24),
             _ToggleRow(
-              title: 'Vynechať podobné znaky',
-              sample: 'bez I l 1 O 0 o',
+              title: s.avoidAmbiguous,
+              sample: s.avoidAmbiguousSample,
               value: o.avoidAmbiguous,
               onChanged: (v) => _update(o.copyWith(avoidAmbiguous: v)),
             ),
@@ -167,6 +166,7 @@ class _PasswordCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final s = S.of(context);
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(20),
@@ -209,10 +209,10 @@ class _PasswordCard extends StatelessWidget {
             spacing: 10,
             runSpacing: 10,
             children: [
-              SoftButton(label: 'Nové', icon: Icons.refresh_rounded, onPressed: onRegenerate),
-              SoftButton(label: 'Kopírovať', icon: Icons.copy_rounded, onPressed: onCopy),
+              SoftButton(label: s.newPassword, icon: Icons.refresh_rounded, onPressed: onRegenerate),
+              SoftButton(label: s.copy, icon: Icons.copy_rounded, onPressed: onCopy),
               GradientButton(
-                label: 'Zašifrovať',
+                label: s.encryptButton,
                 icon: Icons.lock_rounded,
                 expand: false,
                 onPressed: onEncrypt,

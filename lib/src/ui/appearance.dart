@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n.dart';
 import '../settings.dart';
 import 'theme.dart';
 
@@ -12,6 +13,7 @@ class AppearanceSection extends StatelessWidget {
     final controller = SettingsScope.of(context);
     final s = controller.value;
     final c = context.colors;
+    final t = S.of(context);
 
     void apply(AppSettings next) => controller.update(next);
 
@@ -19,7 +21,7 @@ class AppearanceSection extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionLabel('Režim'),
+        SectionLabel(t.mode),
         const SizedBox(height: 10),
         Wrap(
           spacing: 8,
@@ -27,19 +29,19 @@ class AppearanceSection extends StatelessWidget {
           children: [
             ChoiceChipButton(
               icon: Icons.brightness_auto_rounded,
-              label: 'Podľa systému',
+              label: t.modeSystem,
               selected: s.mode == AppearanceMode.system,
               onTap: () => apply(s.copyWith(mode: AppearanceMode.system)),
             ),
             ChoiceChipButton(
               icon: Icons.light_mode_rounded,
-              label: 'Svetlý',
+              label: t.modeLight,
               selected: s.mode == AppearanceMode.light,
               onTap: () => apply(s.copyWith(mode: AppearanceMode.light)),
             ),
             ChoiceChipButton(
               icon: Icons.dark_mode_rounded,
-              label: 'Tmavý',
+              label: t.modeDark,
               selected: s.mode == AppearanceMode.dark,
               onTap: () => apply(s.copyWith(mode: AppearanceMode.dark)),
             ),
@@ -52,12 +54,12 @@ class AppearanceSection extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('AMOLED čierna', style: TextStyle(fontWeight: FontWeight.w600, color: c.text)),
+                  Text(t.amoled, style: TextStyle(fontWeight: FontWeight.w600, color: c.text)),
                   const SizedBox(height: 2),
                   Text(
                     s.mode == AppearanceMode.light
-                        ? 'Platí len v tmavom režime'
-                        : 'Úplne čierne pozadie, šetrí batériu na OLED displejoch',
+                        ? t.amoledOnlyDark
+                        : t.amoledHint,
                     style: TextStyle(fontSize: 12.5, color: c.textMuted),
                   ),
                 ],
@@ -78,7 +80,7 @@ class AppearanceSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 24),
-        SectionLabel('Farby'),
+        SectionLabel(t.colors),
         const SizedBox(height: 12),
         Wrap(
           spacing: 10,
@@ -172,10 +174,11 @@ class _Swatch extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final spec = palette.spec;
+    final name = S.of(context).paletteName(palette);
     return Semantics(
       button: true,
       selected: selected,
-      label: spec.label,
+      label: name,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
@@ -213,7 +216,7 @@ class _Swatch extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  spec.label,
+                  name,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12,

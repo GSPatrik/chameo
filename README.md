@@ -20,6 +20,12 @@ Odkazy vždy vedú na najnovšiu verziu. Aktualizácia neskôr: v appke
 **Nastavenia → Skontrolovať aktualizácie** (na Windows sa stiahne a nainštaluje
 sama, na Androide sa stiahne nové APK).
 
+**Automatické aktualizácie na Androide:** nainštaluj si
+[Obtainium](https://github.com/ImranR98/Obtainium) a potom ťukni na
+[<img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="40" align="center">](https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/https://github.com/GSPatrik/chameo)
+(alebo v appke **Nastavenia → Aktualizácie → Pridať do Obtainium**). Obtainium
+ti potom každú novú verziu ponúkne samo.
+
 Pri Windows sa môže zobraziť varovanie SmartScreen (inštalátor nie je podpísaný
 certifikátom): *Viac informácií → Spustiť aj tak*. Pri Androide povoľ inštaláciu
 z prehliadača a pri varovaní Play Protect zvoľ *Napriek tomu inštalovať*.
@@ -33,16 +39,27 @@ z prehliadača a pri varovaní Play Protect zvoľ *Napriek tomu inštalovať*.
 - **Schránka** sa po skopírovaní vymaže po 30 / 45 / 60 / 90 / 120 s (predvolene 45 s) – dá sa vypnúť
 - **Generátor hesiel:** 8–64 znakov, výber skupín znakov, vynechanie podobných znakov (I l 1 O 0 o), odhad sily
 - **Vzhľad:** svetlý / tmavý / podľa systému, AMOLED čierna a 6 farebných paliet – logo v appke mení farbu s paletou
-- **Updater:** na internet sa pripojí *len* po ťuknutí na „Skontrolovať aktualizácie“ (jedna požiadavka na api.github.com)
+- **Updater:** na internet sa pripojí *len* po ťuknutí na „Skontrolovať aktualizácie“ (jedna požiadavka na api.github.com); po aktualizácii ukáže, čo je nové
+- **Slovenčina a angličtina** – podľa systému, alebo si jazyk vyberieš v Nastaveniach
+- **Android:** *Zdieľať → Chameo* z inej appky (zašifrovaný text sa otvorí na dešifrovanie, iný na zašifrovanie) a dlaždica **Chameo generátor** v rýchlych nastaveniach
+- **Windows:** ikona v lište pri hodinách – zatvorením okna sa Chameo skryje do lišty (dá sa vypnúť), ukončíš ho cez jej menu; druhé spustenie len ukáže už bežiace okno
+- **Klávesové skratky na počítači:** Ctrl+E zašifrovať, Ctrl+D dešifrovať, Ctrl+G generátor, Ctrl+, nastavenia
 - Kľúč a bajty hesiel sa po použití prepíšu nulami, výpočet beží v samostatnom izoláte
 
 ## Ako vznikajú inštalátory
 
 Pri každom pushi do `main` GitHub spustí testy. Ak `version` v `pubspec.yaml`
 ešte nie je vydaná, zostaví aj `Chameo-Setup.exe` a `Chameo.apk` a zverejní ich
-ako Release – nové vydanie teda znamená zvýšiť verziu (a `appVersion` v
-`lib/src/updater.dart`) a pushnúť. APK sa podpisuje kľúčom zo secretu
-`ANDROID_KEYSTORE_BASE64`; bez neho sa vydanie nespraví.
+ako Release. Nové vydanie teda znamená:
+
+1. zvýšiť `version` v `pubspec.yaml` a `appVersion` v `lib/src/updater.dart`,
+2. pridať záznam navrch `lib/src/changelog.dart` (z neho vznikne okno „Čo je
+   nové“ v appke aj text vydania na GitHube),
+3. pushnúť do `main`.
+
+Push na inú vetvu inštalátor aj APK len zostaví, bez vydania – tak sa dá
+všetko overiť skôr, než to dostanú používatelia. APK sa podpisuje kľúčom zo
+secretu `ANDROID_KEYSTORE_BASE64`; bez neho sa zostavenie zastaví.
 
 ## Zostavenie na vlastnom PC (Windows)
 
@@ -71,8 +88,8 @@ klávesnica ho neuloží do histórie schránky).
 
 ## Čo sa ukladá
 
-Jediný súbor, ktorý Chameo zapisuje, je `nastavenia.json` (vzhľad, schránka,
-či si pamätať hlavné heslo), napr.
+Jediný súbor, ktorý Chameo zapisuje, je `nastavenia.json` (vzhľad, jazyk,
+schránka, či si pamätať hlavné heslo, lišta, posledná videná verzia), napr.
 `{"mode":"dark","palette":"ocean","clipboardSeconds":45,"rememberMaster":true,...}`.
 Heslá, hlavné heslo ani kľúč nikdy – zapamätané hlavné heslo je len v pamäti.
 
@@ -144,11 +161,18 @@ lib/src/clipboard_guard.dart      kopírovanie s automatickým vymazaním
 lib/src/master_vault.dart         zapamätané hlavné heslo (len v pamäti)
 lib/src/settings.dart             nastavenia a ich uloženie (nastavenia.json)
 lib/src/updater.dart              kontrola a inštalácia aktualizácií z GitHubu
+lib/src/l10n.dart                 všetky texty appky po slovensky a anglicky
+lib/src/changelog.dart            zoznam zmien („Čo je nové“ a text vydania)
+lib/src/platform_bridge.dart      zdieľanie a dlaždica (Android), lišta (Windows)
 lib/src/ui/                       téma, logo, rozloženie, stránky, nastavenia
 test/                             testy jadra (s Python vektorom), nastavení, updatera a UI
 installer/chameo.iss               Inno Setup inštalátor pre Windows
 tools/setup_windows.ps1           inštalácia nástrojov a build (spúšťa ho .bat)
-tools/apply_branding.dart         názov, tmavý štart, internet len pre updater
+tools/apply_branding.dart         názov, tmavý štart, internet pre updater, zdieľanie,
+                                  dlaždica, ikona v lište (úpravy súborov z flutter create)
+tools/release_notes.dart          text vydania na GitHub zo zoznamu zmien
+windows/runner/tray_icon.cpp      ikona v lište a jedna spustená kópia (Windows)
+android/app/src/main/kotlin/…     schránka, zdieľanie, dlaždica generátora (Android)
 .github/workflows/release.yml     GitHub: testy, inštalátor, APK, vydanie
 tools/vault_tool.py               záložná implementácia v Pythone
 Nainstaluj_a_zostav.bat           dvojklik: všetko stiahne a zostaví

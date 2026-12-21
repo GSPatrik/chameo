@@ -1,7 +1,8 @@
 // Nastavenia aplikácie a ich uloženie.
 //
-// Ukladajú sa JEDINE nastavenia (vzhľad, schránka, či si pamätať hlavné
-// heslo) do malého súboru nastavenia.json – nikdy heslá. Bez pluginov:
+// Ukladajú sa JEDINE nastavenia (vzhľad, jazyk, schránka, či si pamätať
+// hlavné heslo, posledná videná verzia) do malého súboru nastavenia.json –
+// nikdy heslá. Bez pluginov:
 //   Windows   %APPDATA%\Chameo\nastavenia.json
 //   Android   súkromný priečinok appky (cez MainActivity.kt)
 //   iOS/macOS ~/Library/Application Support/Chameo (v sandboxe appky)
@@ -14,6 +15,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'l10n.dart';
 import 'ui/theme.dart';
 
 enum AppearanceMode { system, light, dark }
@@ -28,6 +30,9 @@ class AppSettings {
     this.clipboardSeconds = 45,
     this.rememberMaster = true,
     this.forgetAfterMinutes = 15,
+    this.language = AppLanguage.system,
+    this.closeToTray = true,
+    this.lastSeenVersion,
   });
 
   /// Možnosti v nastaveniach.
@@ -51,6 +56,16 @@ class AppSettings {
   /// Zabudnúť hlavné heslo po toľkých minútach bez použitia (0 = nikdy).
   final int forgetAfterMinutes;
 
+  final AppLanguage language;
+
+  /// Windows: zatvorenie okna ho len skryje do lišty pri hodinách.
+  final bool closeToTray;
+
+  /// Verzia, pri ktorej sa naposledy ukázalo „Čo je nové“.
+  /// null = prvé spustenie (nič neukazovať), '' = aktualizácia zo starej
+  /// verzie, ktorá si to ešte nepamätala.
+  final String? lastSeenVersion;
+
   ThemeMode get themeMode => switch (mode) {
         AppearanceMode.system => ThemeMode.system,
         AppearanceMode.light => ThemeMode.light,
@@ -70,6 +85,9 @@ class AppSettings {
     int? clipboardSeconds,
     bool? rememberMaster,
     int? forgetAfterMinutes,
+    AppLanguage? language,
+    bool? closeToTray,
+    String? lastSeenVersion,
   }) {
     return AppSettings(
       mode: mode ?? this.mode,
@@ -79,6 +97,9 @@ class AppSettings {
       clipboardSeconds: clipboardSeconds ?? this.clipboardSeconds,
       rememberMaster: rememberMaster ?? this.rememberMaster,
       forgetAfterMinutes: forgetAfterMinutes ?? this.forgetAfterMinutes,
+      language: language ?? this.language,
+      closeToTray: closeToTray ?? this.closeToTray,
+      lastSeenVersion: lastSeenVersion ?? this.lastSeenVersion,
     );
   }
 
@@ -90,6 +111,9 @@ class AppSettings {
         'clipboardSeconds': clipboardSeconds,
         'rememberMaster': rememberMaster,
         'forgetAfterMinutes': forgetAfterMinutes,
+        'language': language.name,
+        'closeToTray': closeToTray,
+        if (lastSeenVersion != null) 'lastSeenVersion': lastSeenVersion!,
       };
 
   /// Neznáme alebo poškodené hodnoty nahradí predvolenými.
@@ -122,6 +146,13 @@ class AppSettings {
       clipboardSeconds: choice('clipboardSeconds', clipboardChoices, d.clipboardSeconds),
       rememberMaster: flag('rememberMaster', d.rememberMaster),
       forgetAfterMinutes: choice('forgetAfterMinutes', forgetChoices, d.forgetAfterMinutes),
+      language: pick(AppLanguage.values, map['language'], d.language),
+      closeToTray: flag('closeToTray', d.closeToTray),
+      // Súbor existuje, ale verziu nepozná → aktualizácia zo staršej verzie.
+      lastSeenVersion: switch (map['lastSeenVersion']) {
+        final String v when RegExp(r'^\d+(\.\d+)*$').hasMatch(v) => v,
+        _ => '',
+      },
     );
   }
 
@@ -134,7 +165,10 @@ class AppSettings {
       other.clipboardAutoClear == clipboardAutoClear &&
       other.clipboardSeconds == clipboardSeconds &&
       other.rememberMaster == rememberMaster &&
-      other.forgetAfterMinutes == forgetAfterMinutes;
+      other.forgetAfterMinutes == forgetAfterMinutes &&
+      other.language == language &&
+      other.closeToTray == closeToTray &&
+      other.lastSeenVersion == lastSeenVersion;
 
   @override
   int get hashCode => Object.hash(
@@ -145,6 +179,9 @@ class AppSettings {
         clipboardSeconds,
         rememberMaster,
         forgetAfterMinutes,
+        language,
+        closeToTray,
+        lastSeenVersion,
       );
 }
 

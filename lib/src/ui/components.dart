@@ -1,26 +1,13 @@
+import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../clipboard_guard.dart';
+import '../l10n.dart';
 import '../password_generator.dart';
-import '../vault_crypto.dart';
 import 'theme.dart';
-
-String vaultErrorMessage(Object error) {
-  if (error is VaultException) {
-    return switch (error.error) {
-      VaultError.emptyInput => 'Vyplň všetky polia.',
-      VaultError.invalidFormat =>
-        'Toto nie je platný zašifrovaný text (zlé Base64 alebo príliš krátky).',
-      VaultError.unsupportedVersion =>
-        'Neznáma verzia formátu – text nepochádza z aplikácie Chameo alebo je poškodený.',
-      VaultError.wrongPasswordOrCorrupted =>
-        'Nesprávne hlavné heslo alebo bol text zmenený.',
-    };
-  }
-  return 'Nastala neočakávaná chyba.';
-}
 
 void showAppSnack(BuildContext context, String message) {
   final c = context.colors;
@@ -37,9 +24,12 @@ void showAppSnack(BuildContext context, String message) {
     );
 }
 
-String copiedMessage(ClipboardGuard clipboard) => clipboard.enabled
-    ? 'Skopírované. Schránka sa vymaže o ${clipboard.clearAfter.inSeconds} s.'
-    : 'Skopírované.';
+/// Klávesová skratka na zobrazenie: Ctrl+E, na Macu ⌘E.
+String shortcutLabel(String key) =>
+    !kIsWeb && Platform.isMacOS ? '⌘$key' : 'Ctrl+$key';
+
+String copiedMessage(BuildContext context, ClipboardGuard clipboard) =>
+    S.of(context).copied(clipboard.enabled ? clipboard.clearAfter.inSeconds : null);
 
 /// Namiesto polí na hlavné heslo, keď je zapamätané.
 class RememberedMasterTile extends StatelessWidget {
@@ -50,6 +40,7 @@ class RememberedMasterTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final s = S.of(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
       decoration: BoxDecoration(color: c.input, borderRadius: BorderRadius.circular(14)),
@@ -62,12 +53,12 @@ class RememberedMasterTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Hlavné heslo je zapamätané',
+                  s.masterRemembered,
                   style: TextStyle(fontWeight: FontWeight.w700, color: c.text),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Len v pamäti, kým je Chameo otvorené.',
+                  s.masterRememberedHint,
                   style: TextStyle(fontSize: 12.5, color: c.textMuted),
                 ),
               ],
@@ -77,7 +68,7 @@ class RememberedMasterTile extends StatelessWidget {
             key: const Key('forget-master'),
             onPressed: onForget,
             style: TextButton.styleFrom(foregroundColor: c.accentText),
-            child: const Text('Zabudnúť'),
+            child: Text(s.forget),
           ),
         ],
       ),
@@ -193,11 +184,12 @@ class PageHeader extends StatelessWidget {
   const PageHeader({
     super.key,
     required this.title,
-    this.eyebrow = 'Offline · nič citlivé sa neukladá',
+    this.eyebrow,
     this.subtitle,
   });
 
-  final String eyebrow;
+  /// Predvolene „Offline · nič citlivé sa neukladá“.
+  final String? eyebrow;
   final String title;
   final String? subtitle;
 
@@ -211,7 +203,7 @@ class PageHeader extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            eyebrow,
+            eyebrow ?? S.of(context).appTagline,
             style: TextStyle(color: c.textMuted, fontSize: 13, fontWeight: FontWeight.w500),
           ),
           const SizedBox(height: 6),
@@ -322,7 +314,7 @@ class GradientButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.busy = false,
-    this.busyLabel = 'Pracujem…',
+    this.busyLabel,
     this.expand = true,
   });
 
@@ -330,7 +322,9 @@ class GradientButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback? onPressed;
   final bool busy;
-  final String busyLabel;
+
+  /// Predvolene „Pracujem…“.
+  final String? busyLabel;
 
   /// true = na celú šírku (v stĺpci), false = podľa obsahu (v Wrap/Row).
   final bool expand;
@@ -374,7 +368,7 @@ class GradientButton extends StatelessWidget {
                   const SizedBox(width: 10),
                   Flexible(
                     child: Text(
-                      busy ? busyLabel : label,
+                      busy ? busyLabel ?? S.of(context).working : label,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white,
@@ -487,7 +481,7 @@ class _SecretFieldState extends State<SecretField> {
           children: [
             if (widget.extraAction != null) widget.extraAction!,
             IconButton(
-              tooltip: _visible ? 'Skryť' : 'Zobraziť',
+              tooltip: _visible ? S.of(context).hide : S.of(context).show,
               icon: Icon(_visible ? Icons.visibility_off_rounded : Icons.visibility_rounded),
               onPressed: () => setState(() => _visible = !_visible),
             ),
@@ -544,12 +538,14 @@ class StrengthMeter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final s = S.of(context);
     final strength = PasswordGenerator.strengthOf(bits);
-    final (label, color) = switch (strength) {
-      PasswordStrength.weak => ('Slabé', c.danger),
-      PasswordStrength.fair => ('Priemerné', c.warning),
-      PasswordStrength.strong => ('Silné', c.primary),
-      PasswordStrength.veryStrong => ('Veľmi silné', c.success),
+    final label = s.strength(strength);
+    final color = switch (strength) {
+      PasswordStrength.weak => c.danger,
+      PasswordStrength.fair => c.warning,
+      PasswordStrength.strong => c.primary,
+      PasswordStrength.veryStrong => c.success,
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -560,7 +556,7 @@ class StrengthMeter extends StatelessWidget {
               child: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w700)),
             ),
             Text(
-              '≈ ${bits.round()} bitov',
+              s.bits(bits.round()),
               style: TextStyle(color: c.textMuted, fontSize: 13),
             ),
           ],
@@ -646,7 +642,7 @@ class ResultCard extends StatelessWidget {
               ),
               if (onToggleObscured != null)
                 IconButton(
-                  tooltip: obscured ? 'Zobraziť' : 'Skryť',
+                  tooltip: obscured ? S.of(context).show : S.of(context).hide,
                   color: c.textMuted,
                   icon: Icon(obscured ? Icons.visibility_rounded : Icons.visibility_off_rounded),
                   onPressed: onToggleObscured,
@@ -664,12 +660,12 @@ class ResultCard extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           GradientButton(
-            label: 'Kopírovať',
+            label: S.of(context).copy,
             icon: Icons.copy_rounded,
             onPressed: () async {
               await clipboard.copy(value);
               if (!context.mounted) return;
-              showAppSnack(context, copiedMessage(clipboard));
+              showAppSnack(context, copiedMessage(context, clipboard));
             },
           ),
         ],
@@ -709,14 +705,14 @@ class ClipboardBanner extends StatelessWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Schránka sa vymaže o ${clipboard.secondsLeft} s',
+                          S.of(context).clipboardClearsIn(clipboard.secondsLeft),
                           style: TextStyle(fontWeight: FontWeight.w600, color: c.text),
                         ),
                       ),
                       TextButton(
                         onPressed: clipboard.clearNow,
                         style: TextButton.styleFrom(foregroundColor: c.accentText),
-                        child: const Text('Vymazať teraz'),
+                        child: Text(S.of(context).clearNow),
                       ),
                     ],
                   ),
@@ -749,7 +745,7 @@ class ClearAllButton extends StatelessWidget {
           onPressed: onPressed,
           style: TextButton.styleFrom(foregroundColor: context.colors.textMuted),
           icon: const Icon(Icons.delete_sweep_outlined, size: 20),
-          label: const Text('Vymazať všetko'),
+          label: Text(S.of(context).clearAll),
         ),
       ),
     );
