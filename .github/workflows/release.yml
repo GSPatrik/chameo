@@ -1,6 +1,8 @@
-# Testy pri každom pushi; pri značke v* (alebo ručnom spustení) zostaví
-# Windows inštalátor a Android APK a zverejní ich ako GitHub Release
-# s pevnými názvami: Chameo-Setup.exe a Chameo.apk.
+# Testy pri každom pushi. Keď sa do main dostane verzia z pubspec.yaml,
+# ktorá ešte nie je vydaná (alebo pri značke v* či ručnom spustení),
+# zostaví Windows inštalátor a Android APK a zverejní ich ako GitHub
+# Release s pevnými názvami: Chameo-Setup.exe a Chameo.apk.
+# Nové vydanie = zvýšiť version v pubspec.yaml a pushnúť do main.
 #
 # Stály podpis APK: secret ANDROID_KEYSTORE_BASE64 (base64 PKCS12 kľúča
 # s aliasom androiddebugkey a heslom android). Bez neho sa APK nezostaví,
@@ -30,9 +32,40 @@ jobs:
       - run: flutter pub get
       - run: flutter test
 
+  version:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      value: ${{ steps.v.outputs.value }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Treba vydať túto verziu?
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n 's/^version:[[:space:]]*\([0-9.]*\).*/\1/p' pubspec.yaml)
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            if [[ "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+              echo "::error::Značka $GITHUB_REF_NAME nesedí s verziou v pubspec.yaml ($VERSION)."
+              exit 1
+            fi
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          elif gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Verzia $VERSION už je vydaná, nič sa nezostavuje."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Verzia $VERSION ešte nie je vydaná – zostaví sa a vydá."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
   android:
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: test
+    if: needs.version.outputs.release == 'true'
+    needs: [test, version]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,8 +105,8 @@ jobs:
           path: Chameo.apk
 
   windows:
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: test
+    if: needs.version.outputs.release == 'true'
+    needs: [test, version]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -107,27 +140,18 @@ jobs:
           path: Chameo-Setup.exe
 
   release:
-    needs: [android, windows]
+    needs: [version, android, windows]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-      - name: Verzia z pubspec.yaml
-        id: version
-        run: |
-          VERSION=$(sed -n 's/^version:[[:space:]]*\([0-9.]*\).*/\1/p' pubspec.yaml)
-          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
-            echo "::error::Značka $GITHUB_REF_NAME nesedí s verziou v pubspec.yaml ($VERSION)."
-            exit 1
-          fi
-          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.value }}
-          name: Chameo ${{ steps.version.outputs.value }}
+          tag_name: v${{ needs.version.outputs.value }}
+          target_commitish: ${{ github.sha }}
+          name: Chameo ${{ needs.version.outputs.value }}
           make_latest: true
           files: |
             dist/Chameo-Setup.exe

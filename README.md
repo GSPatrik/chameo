@@ -38,11 +38,11 @@ z prehliadača a pri varovaní Play Protect zvoľ *Napriek tomu inštalovať*.
 
 ## Ako vznikajú inštalátory
 
-Po pushnutí značky `v<verzia>` (napr. `v1.3.0`, musí sedieť s `version` v
-`pubspec.yaml`) alebo ručnom spustení workflow **Zostavenie a vydanie** GitHub
-spustí testy, zostaví `Chameo-Setup.exe` aj `Chameo.apk` a zverejní ich ako
-Release. Na stály podpis APK treba v repozitári secret
-`ANDROID_KEYSTORE_BASE64` (popis v `.github/workflows/release.yml`).
+Pri každom pushi do `main` GitHub spustí testy. Ak `version` v `pubspec.yaml`
+ešte nie je vydaná, zostaví aj `Chameo-Setup.exe` a `Chameo.apk` a zverejní ich
+ako Release – nové vydanie teda znamená zvýšiť verziu (a `appVersion` v
+`lib/src/updater.dart`) a pushnúť. APK sa podpisuje kľúčom zo secretu
+`ANDROID_KEYSTORE_BASE64`; bez neho sa vydanie nespraví.
 
 ## Zostavenie na vlastnom PC (Windows)
 
