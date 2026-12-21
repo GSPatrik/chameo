@@ -77,7 +77,8 @@ void main() {
       await tester.pumpAndSettle();
 
       if (!wide) {
-        await tester.pageBack();
+        // pageBack() hľadá anglický popis „Back“ – appka je po slovensky.
+        await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
         expect(find.text('Dešifruj heslo'), findsOneWidget);
       }
