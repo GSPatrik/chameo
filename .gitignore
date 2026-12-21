@@ -1,0 +1,14 @@
+.dart_tool/
+build/
+vystup/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+__pycache__/
+android/key.properties
+
+# podpisové kľúče nikdy do repozitára
+*.keystore
+*.jks
+ANDROID_KEYSTORE_BASE64.txt

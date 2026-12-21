@@ -1,0 +1,4 @@
+# Windows skripty a inštalátor musia zostať s CRLF a bez úprav
+*.bat -text
+*.ps1 -text
+*.iss -text

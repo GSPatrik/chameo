@@ -1,0 +1,140 @@
+# Testy pri každom pushi; pri značke v* (alebo ručnom spustení) zostaví
+# Windows inštalátor a Android APK a zverejní ich ako GitHub Release
+# s pevnými názvami: Chameo-Setup.exe a Chameo.apk.
+#
+# Stály podpis APK: secret ANDROID_KEYSTORE_BASE64 (base64 PKCS12 kľúča
+# s aliasom androiddebugkey a heslom android). Bez neho sa APK nezostaví,
+# aby žiadne vydanie nemalo iný podpis (aktualizácia by potom nešla).
+
+name: Zostavenie a vydanie
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test
+
+  android:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Priečinky platforiem (ikony sa generujú pre všetky)
+        run: flutter create --project-name chameo --org com.example --platforms=android,ios,windows,macos,linux .
+      - run: flutter pub get
+      - name: Ikony
+        run: dart run flutter_launcher_icons
+      - name: Názov, tmavý štart, internet pre updater
+        run: dart run tools/apply_branding.dart
+      - name: Podpisový kľúč
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE" | base64 --decode > ~/.android/debug.keystore
+            echo "Použije sa stály podpisový kľúč."
+          else
+            echo "::error title=Chýba podpisový kľúč::Pridaj secret ANDROID_KEYSTORE_BASE64 (Settings → Secrets and variables → Actions). Bez neho by sa APK nedalo aktualizovať bez odinštalovania."
+            exit 1
+          fi
+      - name: APK
+        run: flutter build apk --release --dart-define=CHAMEO_REPO=${{ github.repository }}
+      - run: cp build/app/outputs/flutter-apk/app-release.apk Chameo.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: Chameo.apk
+
+  windows:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Priečinky platforiem (ikony sa generujú pre všetky)
+        run: flutter create --project-name chameo --org com.example --platforms=android,ios,windows,macos,linux .
+      - run: flutter pub get
+      - name: Ikony
+        run: dart run flutter_launcher_icons
+      - name: Názov
+        run: dart run tools/apply_branding.dart
+      - name: Zostavenie
+        run: flutter build windows --release --dart-define=CHAMEO_REPO=${{ github.repository }}
+      - name: Inštalátor (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y
+            $iscc = Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe' | Select-Object -First 1
+          }
+          $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
+          & $iscc.FullName "/DAppVersion=$version" "/DBuildDir=$PWD\build\windows\x64\runner\Release" "/O$PWD" "/FChameo-Setup" installer\chameo.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Chameo-Setup.exe
+
+  release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Verzia z pubspec.yaml
+        id: version
+        run: |
+          VERSION=$(sed -n 's/^version:[[:space:]]*\([0-9.]*\).*/\1/p' pubspec.yaml)
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "::error::Značka $GITHUB_REF_NAME nesedí s verziou v pubspec.yaml ($VERSION)."
+            exit 1
+          fi
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.value }}
+          name: Chameo ${{ steps.version.outputs.value }}
+          make_latest: true
+          files: |
+            dist/Chameo-Setup.exe
+            dist/Chameo.apk
+          body: |
+            **Windows:** stiahni `Chameo-Setup.exe` a spusti ho. Ak Windows zobrazí varovanie, zvoľ *Viac informácií → Spustiť aj tak*.
+
+            **Android:** stiahni `Chameo.apk` priamo v mobile a otvor ho. Povoľ inštaláciu z prehliadača; pri varovaní Play Protect zvoľ *Napriek tomu inštalovať*.
+
+            Aktualizácia neskôr: v appke **Nastavenia → Skontrolovať aktualizácie**.
