@@ -1,7 +1,7 @@
 name: chameo
 description: Chameo – offline šifrovač hesiel (Argon2id + AES-256-GCM). Nič neukladá, nič neposiela.
 publish_to: 'none'
-version: 1.4.0+5
+version: 1.4.1+6
 
 environment:
   sdk: ^3.5.0

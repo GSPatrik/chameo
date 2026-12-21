@@ -16,6 +16,11 @@ class ChangelogEntry {
 
 const List<ChangelogEntry> changelog = [
   ChangelogEntry(
+    '1.4.1',
+    sk: ['Oprava: dlaždica v rýchlych nastaveniach sa volá „Chameo generátor“ (nie len „Chameo“).'],
+    en: ['Fix: the Quick Settings tile is called “Chameo generator” (not just “Chameo”).'],
+  ),
+  ChangelogEntry(
     '1.4.0',
     sk: [
       'Anglická verzia – jazyk si vyberieš v Nastaveniach (predvolene podľa systému).',
@@ -51,9 +56,13 @@ const List<ChangelogEntry> changelog = [
   ),
 ];
 
+/// Posledná verzia, ktorá si nepamätala, čo už používateľ videl.
+const _lastVersionWithoutTracking = '1.3.0';
+
 /// Záznamy novšie ako [lastSeen] až po [current] (vrátane), najnovšie prvé.
-/// Prázdne [lastSeen] = aktualizácia zo starej verzie → len aktuálna verzia.
+/// Prázdne [lastSeen] = aktualizácia zo staršej verzie (1.3 a menej).
 List<ChangelogEntry> changesSince(String lastSeen, String current) {
+  final since = lastSeen.isEmpty ? _lastVersionWithoutTracking : lastSeen;
   bool newer(String a, String b) {
     List<int> parts(String v) => v.split('.').map((p) => int.tryParse(p) ?? 0).toList();
     final x = parts(a);
@@ -68,8 +77,6 @@ List<ChangelogEntry> changesSince(String lastSeen, String current) {
 
   return [
     for (final e in changelog)
-      if (!newer(e.version, current) &&
-          (lastSeen.isEmpty ? e.version == current : newer(e.version, lastSeen)))
-        e,
+      if (!newer(e.version, current) && newer(e.version, since)) e,
   ];
 }

@@ -16,7 +16,8 @@ typedef Patch = (RegExp pattern, String Function(Match m) replace);
 
 final Map<String, List<Patch>> patches = {
   'android/app/src/main/AndroidManifest.xml': [
-    (RegExp(r'android:label="[^"]*"'), (_) => 'android:label="$appName"'),
+    // Len názov appky (<application>) – nie napr. dlaždice, tá má vlastný.
+    (RegExp(r'(<application\b[^>]*?android:label=")[^"]*(")'), (m) => '${m[1]}$appName${m[2]}'),
   ],
   // Štartovacia obrazovka Androidu: tmavá namiesto bielej.
   'android/app/src/main/res/drawable/launch_background.xml': [

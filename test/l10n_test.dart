@@ -55,8 +55,10 @@ void main() {
 
   test('čo je nové: len verzie od poslednej videnej', () {
     expect(changesSince(appVersion, appVersion), isEmpty);
-    expect(changesSince('', appVersion).map((e) => e.version), [appVersion]);
+    // Aktualizácia z 1.3 (verzia sa ešte neukladala) → všetko od 1.3.0.
+    expect(changesSince('', '1.4.1').map((e) => e.version), ['1.4.1', '1.4.0']);
     expect(changesSince('1.3.0', '1.4.0').map((e) => e.version), ['1.4.0']);
+    expect(changesSince('1.4.0', '1.4.1').map((e) => e.version), ['1.4.1']);
     expect(changesSince('1.2.0', '1.4.0').map((e) => e.version), ['1.4.0', '1.3.0']);
   });
 

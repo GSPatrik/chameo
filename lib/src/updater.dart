@@ -10,7 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Verzia appky (musí sedieť s pubspec.yaml – kontroluje to test).
-const appVersion = '1.4.0';
+const appVersion = '1.4.1';
 
 /// "vlastnik/chameo" – doplní ho GitHub pri zostavení
 /// (--dart-define=CHAMEO_REPO=...). Lokálne zostavenia ho nemajú.

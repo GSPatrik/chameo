@@ -12,11 +12,14 @@ void main(List<String> args) {
     exit(64);
   }
   final version = args.single;
-  ChangelogEntry? entry;
-  for (final e in changelog) {
-    if (e.version == version) entry = e;
-  }
-  if (entry == null) {
+  // Aktuálna verzia a staršie s rovnakým začiatkom (1.4.1 ukáže aj 1.4.0),
+  // aby bolo vidieť všetko nové od predošlej väčšej verzie.
+  final minor = version.split('.').take(2).join('.');
+  final entries = [
+    for (final e in changelog)
+      if (e.version.split('.').take(2).join('.') == minor && !_newer(e.version, version)) e,
+  ];
+  if (entries.isEmpty || entries.first.version != version) {
     stderr.writeln('Verzia $version nie je v lib/src/changelog.dart – doplň ju navrch zoznamu.');
     exit(1);
   }
@@ -24,8 +27,12 @@ void main(List<String> args) {
   final out = StringBuffer()
     ..writeln('## Čo je nové')
     ..writeln();
-  for (final item in entry.sk) {
-    out.writeln('- $item');
+  for (final entry in entries) {
+    if (entries.length > 1) out..writeln('### ${entry.version}')..writeln();
+    for (final item in entry.sk) {
+      out.writeln('- $item');
+    }
+    if (entries.length > 1) out.writeln();
   }
   out
     ..writeln()
@@ -44,8 +51,12 @@ void main(List<String> args) {
     ..writeln()
     ..writeln("### What's new")
     ..writeln();
-  for (final item in entry.en) {
-    out.writeln('- $item');
+  for (final entry in entries) {
+    if (entries.length > 1) out..writeln('**${entry.version}**')..writeln();
+    for (final item in entry.en) {
+      out.writeln('- $item');
+    }
+    if (entries.length > 1) out.writeln();
   }
   out
     ..writeln()
@@ -55,4 +66,16 @@ void main(List<String> args) {
     ..writeln()
     ..writeln('</details>');
   stdout.write(out);
+}
+
+bool _newer(String a, String b) {
+  List<int> parts(String v) => v.split('.').map((p) => int.tryParse(p) ?? 0).toList();
+  final x = parts(a);
+  final y = parts(b);
+  for (var i = 0; i < 3; i++) {
+    final p = i < x.length ? x[i] : 0;
+    final q = i < y.length ? y[i] : 0;
+    if (p != q) return p > q;
+  }
+  return false;
 }
