@@ -9,7 +9,7 @@ Zašifruje heslo hlavným heslom do jedného Base64 reťazca, ktorý si vloží�
 správcu hesiel, a vie ho dešifrovať späť. Má aj generátor silných hesiel.
 
 ## Stiahnuť
-a
+
 | | |
 |---|---|
 | **Windows** | [Chameo-Setup.exe](https://github.com/GSPatrik/chameo/releases/latest/download/Chameo-Setup.exe) – spusti a nainštaluj (bez práv správcu, so zástupcom v Štarte) |
